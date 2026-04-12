@@ -1,0 +1,5 @@
+<resources>
+    <!-- Dark theme variant is handled automatically by DayNight + Compose dynamic color -->
+    <style name="Base.Theme.TodoApp" parent="Theme.Material3.DayNight.NoActionBar" />
+    <style name="Theme.TodoApp" parent="Base.Theme.TodoApp" />
+</resources>

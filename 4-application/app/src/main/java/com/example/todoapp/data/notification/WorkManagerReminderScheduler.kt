@@ -6,6 +6,9 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.example.todoapp.data.Todo
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
@@ -13,7 +16,7 @@ import java.util.concurrent.TimeUnit
  *
  * Each task gets a *unique* work name so scheduling the same task twice
  * replaces the old reminder (REPLACE policy) rather than duplicating it.
- * Reminder fires 30 minutes before the due date by default.
+ * Reminder fires 30 minutes before the due date/time by default.
  */
 class WorkManagerReminderScheduler(
     private val context: Context
@@ -26,9 +29,15 @@ class WorkManagerReminderScheduler(
         // If the due date has already passed (or is within the offset), skip
         if (delay <= 0) return
 
+        // Format due date/time for the notification message
+        val dueTimeFormatted = SimpleDateFormat(
+            "MMM dd 'at' h:mm a", Locale.getDefault()
+        ).format(Date(dueDate))
+
         val inputData = Data.Builder()
             .putInt(TaskReminderWorker.KEY_TASK_ID, todo.id)
             .putString(TaskReminderWorker.KEY_TASK_TITLE, todo.title)
+            .putString(TaskReminderWorker.KEY_DUE_TIME, dueTimeFormatted)
             .build()
 
         val request = OneTimeWorkRequestBuilder<TaskReminderWorker>()

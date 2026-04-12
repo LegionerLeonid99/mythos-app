@@ -68,6 +68,9 @@ class TodoViewModel(private val useCases: TodoUseCases) : ViewModel() {
             initialValue = emptyList()
         )
 
+    /** Unfiltered task list — used by the Pomodoro screen for task selection. */
+    val allTasks: StateFlow<List<Todo>> get() = _allTodos
+
     private val _filter = MutableStateFlow(TaskFilter.ALL)
     private val _sortOrder = MutableStateFlow(TaskSortOrder.BY_CREATION_DATE)
     private val _searchQuery = MutableStateFlow("")

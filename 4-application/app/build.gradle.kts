@@ -72,10 +72,17 @@ dependencies {
     // Room — local database persistence
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
+    implementation(libs.androidx.compose.material3)
     add("ksp", libs.androidx.room.compiler)
 
     // WorkManager — persistent task reminder scheduling
     implementation(libs.androidx.work.runtime.ktx)
+
+    // Navigation — multi-screen support (Tasks / Pomodoro)
+    implementation(libs.androidx.navigation.compose)
+
+    // Material Icons Extended — full MD3 icon set
+    implementation(libs.androidx.material.icons.extended)
 
     // Testing
     testImplementation(libs.junit)

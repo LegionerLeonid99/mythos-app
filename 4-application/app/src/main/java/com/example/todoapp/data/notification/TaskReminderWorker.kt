@@ -11,10 +11,10 @@ import com.example.todoapp.R
 
 /**
  * WorkManager [Worker] that fires a local notification when a task's
- * due date is approaching.
+ * due date/time is approaching.
  *
- * WorkManager survives app restarts and device reboots (unlike Handler /
- * postDelayed), making it the recommended solution for deferred work.
+ * Receives task metadata via [inputData] and displays a high-priority
+ * notification that includes the formatted due date and time.
  */
 class TaskReminderWorker(
     private val context: Context,
@@ -24,14 +24,13 @@ class TaskReminderWorker(
     override fun doWork(): Result {
         val taskTitle = inputData.getString(KEY_TASK_TITLE) ?: return Result.failure()
         val taskId = inputData.getInt(KEY_TASK_ID, -1)
+        val dueTime = inputData.getString(KEY_DUE_TIME) ?: ""
 
         createNotificationChannel()
-        showNotification(taskId, taskTitle)
+        showNotification(taskId, taskTitle, dueTime)
 
         return Result.success()
     }
-
-    // ── Notification helpers ─────────────────────────────────────────────
 
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -47,11 +46,16 @@ class TaskReminderWorker(
         }
     }
 
-    private fun showNotification(taskId: Int, taskTitle: String) {
+    private fun showNotification(taskId: Int, taskTitle: String, dueTime: String) {
+        val contentText = if (dueTime.isNotEmpty())
+            "\"$taskTitle\" is due $dueTime"
+        else
+            "\"$taskTitle\" is due soon!"
+
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("Task Reminder")
-            .setContentText("\"$taskTitle\" is due soon!")
+            .setContentText(contentText)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .build()
@@ -64,5 +68,6 @@ class TaskReminderWorker(
         const val CHANNEL_ID = "task_reminders"
         const val KEY_TASK_TITLE = "task_title"
         const val KEY_TASK_ID = "task_id"
+        const val KEY_DUE_TIME = "due_time"
     }
 }

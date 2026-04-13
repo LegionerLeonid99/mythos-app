@@ -11,7 +11,11 @@ import com.example.todoapp.domain.repository.TaskRepository
  */
 class ToggleTaskUseCase(private val repository: TaskRepository) {
     suspend operator fun invoke(todo: Todo): Todo {
-        val updated = todo.copy(isCompleted = !todo.isCompleted)
+        val isNowCompleted = !todo.isCompleted
+        val updated = todo.copy(
+            isCompleted = isNowCompleted,
+            completedAt = if (isNowCompleted) System.currentTimeMillis() else null
+        )
         repository.update(updated)
         return updated
     }

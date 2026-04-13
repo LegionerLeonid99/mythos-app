@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">TodoApp</string>
+    <string name="app_name">Mythos</string>
     <string name="edit_durations">Edit durations</string>
     <string name="focus_label">Focus</string>
     <string name="rest_label">Rest</string>

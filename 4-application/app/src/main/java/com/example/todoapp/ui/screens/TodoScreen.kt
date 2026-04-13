@@ -162,7 +162,8 @@ fun TodoScreenContent(
                     if (!isSearchActive) onSearchQuery("")
                 },
                 selectedSort = uiState.sortOrder,
-                onSortSelect = onSortSelect
+                onSortSelect = onSortSelect,
+                streakCount  = uiState.streakCount
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -185,6 +186,11 @@ fun TodoScreenContent(
                     totalCount     = uiState.totalCount,
                     completedCount = uiState.completedCount
                 )
+            }
+
+            // ── 2.1 Streak Card ──────────────────────────────────────────
+            item(key = "streak") {
+                StreakCard(streakCount = uiState.streakCount, completedDates = uiState.completedDates)
             }
 
             // ── 3. Quick statistics section ──────────────────────────────
@@ -255,7 +261,7 @@ fun TodoScreenContent(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Greeting header (inspired by the reference: "Hello, User / Let's do your today task")
+// Greeting header
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
@@ -289,21 +295,11 @@ private fun GreetingHeader() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        FilledTonalIconButton(
-            onClick = {},
-            modifier = Modifier.size(48.dp)
-        ) {
-            Icon(
-                Icons.Default.AccountCircle,
-                contentDescription = "Profile",
-                modifier = Modifier.size(28.dp)
-            )
-        }
     }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Daily Task summary card (reference: "4/6 Task — 67% Done" ring)
+// Daily Task summary card
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
@@ -334,15 +330,6 @@ private fun DailySummaryCard(totalCount: Int, completedCount: Int) {
                     "$completedCount/$totalCount Task Done",
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = { /* Could navigate to details */ },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
-                    modifier = Modifier.height(36.dp)
-                ) {
-                    Text("Details", fontSize = 14.sp)
-                }
             }
 
             Box(
@@ -390,7 +377,78 @@ private fun DailySummaryCard(totalCount: Int, completedCount: Int) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Statistics section (donut chart and text stats)
+// Streak Card
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun StreakCard(streakCount: Int, completedDates: Set<Long>) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(24.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(60.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center
+                ) {
+                   Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                       Icon(Icons.Default.LocalFireDepartment, contentDescription = null, tint = Color(0xFFFFA500))
+                       Text(streakCount.toString(), fontWeight = FontWeight.Bold)
+                   }
+                }
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text("Streak", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("Complete a task every day to build your streak", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            
+            Spacer(Modifier.height(24.dp))
+            
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                val calendar = Calendar.getInstance()
+                // Move to the beginning of the week (Monday)
+                calendar.set(Calendar.DAY_OF_WEEK, Calendar.MONDAY)
+                
+                val days = listOf("M", "T", "W", "Th", "F", "Sa", "Su")
+                
+                days.forEach { dayLabel ->
+                    val dateMillis = calendar.timeInMillis
+                    val isCompleted = completedDates.any {
+                        val compCal = Calendar.getInstance().apply { timeInMillis = it }
+                        compCal.get(Calendar.YEAR) == calendar.get(Calendar.YEAR) &&
+                        compCal.get(Calendar.DAY_OF_YEAR) == calendar.get(Calendar.DAY_OF_YEAR)
+                    }
+                    
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(dayLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(if (isCompleted) Color(0xFFFFA500) else MaterialTheme.colorScheme.surfaceVariant),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isCompleted) {
+                                Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                    calendar.add(Calendar.DAY_OF_YEAR, 1)
+                }
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Statistics section
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
@@ -415,7 +473,6 @@ private fun StatisticsSection(todos: List<Todo>, total: Int) {
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Mini donut chart
                 val primaryColor = MaterialTheme.colorScheme.primary
                 val errorColor = MaterialTheme.colorScheme.error
                 val outlineColor = MaterialTheme.colorScheme.outlineVariant
@@ -433,7 +490,6 @@ private fun StatisticsSection(todos: List<Todo>, total: Int) {
                         val completedSweep = 360f * completed / total.coerceAtLeast(1)
                         val overdueSweep   = 360f * overdue / total.coerceAtLeast(1)
 
-                        // Ongoing (background)
                         drawArc(
                             color = outlineColor,
                             startAngle = -90f,
@@ -443,7 +499,6 @@ private fun StatisticsSection(todos: List<Todo>, total: Int) {
                             size = arcSize,
                             style = Stroke(strokeWidth, cap = StrokeCap.Round)
                         )
-                        // Completed
                         drawArc(
                             color = primaryColor,
                             startAngle = -90f,
@@ -453,7 +508,6 @@ private fun StatisticsSection(todos: List<Todo>, total: Int) {
                             size = arcSize,
                             style = Stroke(strokeWidth, cap = StrokeCap.Round)
                         )
-                        // Overdue
                         if (overdueSweep > 0f) {
                             drawArc(
                                 color = errorColor,
@@ -656,7 +710,7 @@ private fun TaskInputSection(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Ongoing Task Card (Reference style)
+// Ongoing Task Card
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
@@ -812,7 +866,8 @@ private fun TasksTopBar(
     onSearchQueryChange: (String) -> Unit,
     onToggleSearch: () -> Unit,
     selectedSort: TaskSortOrder,
-    onSortSelect: (TaskSortOrder) -> Unit
+    onSortSelect: (TaskSortOrder) -> Unit,
+    streakCount: Int
 ) {
     TopAppBar(
         title = {
@@ -831,7 +886,18 @@ private fun TasksTopBar(
                     modifier = Modifier.fillMaxWidth()
                 )
             } else {
-                Text("My Tasks", fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("My Tasks", fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(end = 16.dp)
+                    ) {
+                        Icon(Icons.Default.LocalFireDepartment, contentDescription = null, tint = Color(0xFFFFA500), modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(streakCount.toString(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         },
         actions = {
@@ -846,7 +912,7 @@ private fun TasksTopBar(
                 DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                     TaskSortOrder.entries.forEach { order ->
                         DropdownMenuItem(
-                            text = { Text(order.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                            text = { Text(order.displayName) },
                             onClick = {
                                 onSortSelect(order)
                                 showSortMenu = false
@@ -875,7 +941,6 @@ fun TimePickerDialog(
     val hour = calendar.get(Calendar.HOUR_OF_DAY)
     val minute = calendar.get(Calendar.MINUTE)
 
-    // Simplified for this template — in real app use Material 3 TimePicker
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {

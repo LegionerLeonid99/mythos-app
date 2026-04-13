@@ -17,10 +17,11 @@ import com.example.todoapp.data.converter.Converters
  *  - v1: Initial schema (title, isCompleted, createdAt)
  *  - v2: Added dueDate
  *  - v3: Added category, priority, tags (with TypeConverters)
+ *  - v4: Added completedAt
  */
 @Database(
     entities = [Todo::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

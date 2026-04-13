@@ -5,12 +5,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.todoapp.data.Todo
 import com.example.todoapp.data.notification.ReminderScheduler
+import com.example.todoapp.data.notification.TaskNotificationManager
 import com.example.todoapp.domain.model.TaskFilter
 import com.example.todoapp.domain.model.TaskSortOrder
 import com.example.todoapp.domain.repository.TaskRepository
 import com.example.todoapp.domain.usecase.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import java.util.*
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Immutable UI State — single object observed by the Compose screen
@@ -18,7 +20,6 @@ import kotlinx.coroutines.launch
 
 /**
  * Represents the complete, immutable state of the Todo screen.
- * Compose re-composes only when this object changes reference.
  */
 data class TodoUiState(
     val todos: List<Todo> = emptyList(),
@@ -27,13 +28,13 @@ data class TodoUiState(
     val searchQuery: String = "",
     val undoAction: UndoAction? = null,
     val totalCount: Int = 0,
-    val completedCount: Int = 0
+    val completedCount: Int = 0,
+    val streakCount: Int = 0,
+    val completedDates: Set<Long> = emptySet()
 )
 
 /**
  * Sealed hierarchy for undo-able actions.
- * The ViewModel holds one pending action at a time;
- * the UI shows a Snackbar when this is non-null.
  */
 sealed class UndoAction(val message: String) {
     data class Delete(val todo: Todo) : UndoAction("Task deleted")
@@ -46,21 +47,11 @@ sealed class UndoAction(val message: String) {
 // ViewModel
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * ViewModel for the TodoScreen.
- *
- * All business logic is delegated to single-purpose [UseCases].
- * The ViewModel's job is to:
- *   1. Hold user-controlled state (filter, sort, search)
- *   2. Combine that with the DB stream into a single [TodoUiState]
- *   3. Dispatch user intents to the appropriate use case
- *   4. Manage temporary undo state
- */
-class TodoViewModel(private val useCases: TodoUseCases) : ViewModel() {
+class TodoViewModel(
+    private val useCases: TodoUseCases,
+    private val notificationManager: TaskNotificationManager? = null
+) : ViewModel() {
 
-    // ── Reactive sources ─────────────────────────────────────────────────
-
-    /** Raw task list from Room — re-emits whenever the table changes. */
     private val _allTodos: StateFlow<List<Todo>> = useCases.getTasks()
         .stateIn(
             scope = viewModelScope,
@@ -68,7 +59,6 @@ class TodoViewModel(private val useCases: TodoUseCases) : ViewModel() {
             initialValue = emptyList()
         )
 
-    /** Unfiltered task list — used by the Pomodoro screen for task selection. */
     val allTasks: StateFlow<List<Todo>> get() = _allTodos
 
     private val _filter = MutableStateFlow(TaskFilter.ALL)
@@ -76,19 +66,17 @@ class TodoViewModel(private val useCases: TodoUseCases) : ViewModel() {
     private val _searchQuery = MutableStateFlow("")
     private val _undoAction = MutableStateFlow<UndoAction?>(null)
 
-    // ── Combined UI state ────────────────────────────────────────────────
-
-    /**
-     * The canonical UI state.  Five flows are combined so that any single
-     * change (new DB emit, filter tap, sort change, search keystroke, undo)
-     * triggers a single recomposition with a consistent snapshot.
-     */
     val uiState: StateFlow<TodoUiState> = combine(
         _allTodos, _filter, _sortOrder, _searchQuery, _undoAction
     ) { todos, filter, sort, query, undo ->
         val searched = useCases.searchTasks(todos, query)
         val filtered = useCases.filterTasks(searched, filter)
         val sorted   = useCases.sortTasks(filtered, sort)
+        
+        val completedAtDates = todos.filter { it.isCompleted && it.completedAt != null }
+            .map { it.completedAt!! }
+            .toSet()
+        
         TodoUiState(
             todos          = sorted,
             filter         = filter,
@@ -96,7 +84,9 @@ class TodoViewModel(private val useCases: TodoUseCases) : ViewModel() {
             searchQuery    = query,
             undoAction     = undo,
             totalCount     = todos.size,
-            completedCount = todos.count { it.isCompleted }
+            completedCount = todos.count { it.isCompleted },
+            streakCount    = calculateStreak(completedAtDates),
+            completedDates = completedAtDates
         )
     }.stateIn(
         scope = viewModelScope,
@@ -104,16 +94,10 @@ class TodoViewModel(private val useCases: TodoUseCases) : ViewModel() {
         initialValue = TodoUiState()
     )
 
-    // ── User intents ─────────────────────────────────────────────────────
-
     fun setFilter(filter: TaskFilter) { _filter.value = filter }
     fun setSortOrder(order: TaskSortOrder) { _sortOrder.value = order }
     fun setSearchQuery(query: String) { _searchQuery.value = query }
 
-    /**
-     * Add a new task with optional metadata.
-     * Schedules a reminder if a due date is provided.
-     */
     fun addTodo(
         title: String,
         dueDate: Long? = null,
@@ -137,16 +121,27 @@ class TodoViewModel(private val useCases: TodoUseCases) : ViewModel() {
         }
     }
 
-    /** Toggle completion and prepare undo state. */
     fun toggleTodo(todo: Todo) {
         viewModelScope.launch {
-            val original = todo.copy()          // snapshot for undo
-            useCases.toggleTask(todo)
+            val original = todo.copy()
+            val updated = useCases.toggleTask(todo)
             _undoAction.value = UndoAction.Toggle(original)
+            
+            if (updated.isCompleted) {
+                notificationManager?.showTaskCompletedNotification(updated.title)
+                // Re-calculate streak and notify if it increased
+                val currentTodos = _allTodos.value
+                val dates = currentTodos.filter { it.isCompleted && it.completedAt != null }
+                    .map { it.completedAt!! }
+                    .toSet()
+                val newStreak = calculateStreak(dates)
+                if (newStreak > calculateStreak(dates - (updated.completedAt ?: 0L))) {
+                    notificationManager?.showStreakNotification(newStreak)
+                }
+            }
         }
     }
 
-    /** Delete a task and prepare undo state. */
     fun deleteTodo(todo: Todo) {
         viewModelScope.launch {
             useCases.deleteTask(todo)
@@ -155,21 +150,17 @@ class TodoViewModel(private val useCases: TodoUseCases) : ViewModel() {
         }
     }
 
-    /** Re-apply the inverse of the last undoable action. */
     fun undoLastAction() {
         val action = _undoAction.value ?: return
         viewModelScope.launch {
             when (action) {
                 is UndoAction.Delete -> {
-                    // Re-insert the deleted task (same ID via REPLACE strategy)
                     useCases.addTask(action.todo)
-                    // Re-schedule reminder if applicable
                     if (action.todo.dueDate != null) {
                         useCases.scheduleReminder(action.todo)
                     }
                 }
                 is UndoAction.Toggle -> {
-                    // Revert to original completion state
                     useCases.updateTask(action.originalTodo)
                 }
             }
@@ -177,23 +168,59 @@ class TodoViewModel(private val useCases: TodoUseCases) : ViewModel() {
         }
     }
 
-    /** Called when the Snackbar is dismissed without the user tapping Undo. */
     fun clearUndoAction() {
         _undoAction.value = null
     }
+
+    private fun calculateStreak(completedAtDates: Set<Long>): Int {
+        if (completedAtDates.isEmpty()) return 0
+        
+        val sortedDates = completedAtDates.map { 
+            Calendar.getInstance().apply { 
+                timeInMillis = it
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }.distinct().sortedDescending()
+
+        var streak = 0
+        val today = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        var currentDay = today
+        
+        // If not completed today, check if completed yesterday to continue streak
+        if (sortedDates.firstOrNull() != today) {
+            val yesterday = today - 86400000L
+            if (sortedDates.firstOrNull() == yesterday) {
+                currentDay = yesterday
+            } else {
+                return 0
+            }
+        }
+
+        for (date in sortedDates) {
+            if (date == currentDay) {
+                streak++
+                currentDay -= 86400000L
+            } else {
+                break
+            }
+        }
+        return streak
+    }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Factory — manual DI (replace with Hilt/Koin in production)
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * Creates [TodoViewModel] by assembling all [TodoUseCases] from the
- * given [TaskRepository] and [ReminderScheduler].
- */
 class TodoViewModelFactory(
     private val repository: TaskRepository,
-    private val reminderScheduler: ReminderScheduler
+    private val reminderScheduler: ReminderScheduler,
+    private val notificationManager: TaskNotificationManager? = null
 ) : ViewModelProvider.Factory {
 
     @Suppress("UNCHECKED_CAST")
@@ -210,7 +237,7 @@ class TodoViewModelFactory(
                 searchTasks      = SearchTasksUseCase(),
                 scheduleReminder = ScheduleTaskReminderUseCase(reminderScheduler)
             )
-            return TodoViewModel(useCases) as T
+            return TodoViewModel(useCases, notificationManager) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
     }

@@ -14,6 +14,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -25,30 +27,20 @@ import androidx.core.view.WindowCompat
 
 /**
  * Mutable, observable theme configuration.
- *
- * Held in [MainActivity] and threaded through [TodoAppTheme].
- * When the user picks a new colour preset or toggles dynamic colour,
- * the whole tree recomposes automatically.
  */
 class AppThemeState {
-    /** Index into [ThemePresets]. -1 means "use system dynamic colour". */
     var selectedPresetIndex by mutableIntStateOf(-1)
-
-    /** Whether to use Android 12+ dynamic colour (Material You). */
     var useDynamicColor by mutableStateOf(true)
 
-    /** The currently active preset, or null when dynamic colour is on. */
     val currentPreset: ThemePreset?
         get() = if (useDynamicColor || selectedPresetIndex < 0) null
                 else ThemePresets.getOrNull(selectedPresetIndex)
 
-    /** Select a preset and disable dynamic colour. */
     fun applyPreset(index: Int) {
         selectedPresetIndex = index
         useDynamicColor = false
     }
 
-    /** Switch back to system dynamic colour. */
     fun applyDynamic() {
         useDynamicColor = true
         selectedPresetIndex = -1
@@ -59,13 +51,6 @@ class AppThemeState {
 // Root theme composable
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * Root theme composable for the app.
- *
- * - If [themeState] has a custom preset → builds a scheme from those colours.
- * - If dynamic colour is enabled and the device supports it → Material You.
- * - Otherwise → static purple/pink baseline.
- */
 @Composable
 fun TodoAppTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -77,15 +62,27 @@ fun TodoAppTheme(
     val colorScheme = when {
         // 1️⃣ User chose a custom preset
         preset != null -> {
-            if (darkTheme) darkColorScheme(
-                primary   = preset.primaryDark,
-                secondary = preset.secondaryDark,
-                tertiary  = preset.tertiaryDark
-            ) else lightColorScheme(
-                primary   = preset.primary,
-                secondary = preset.secondary,
-                tertiary  = preset.tertiary
-            )
+            if (darkTheme) {
+                val base = Color(0xFF121212)
+                darkColorScheme(
+                    primary   = preset.primaryDark,
+                    secondary = preset.secondaryDark,
+                    tertiary  = preset.tertiaryDark,
+                    background = preset.primaryDark.copy(alpha = 0.08f).compositeOver(base),
+                    surface = preset.primaryDark.copy(alpha = 0.12f).compositeOver(base),
+                    surfaceVariant = preset.primaryDark.copy(alpha = 0.16f).compositeOver(base)
+                )
+            } else {
+                val base = Color.White
+                lightColorScheme(
+                    primary   = preset.primary,
+                    secondary = preset.secondary,
+                    tertiary  = preset.tertiary,
+                    background = preset.primary.copy(alpha = 0.05f).compositeOver(base),
+                    surface = preset.primary.copy(alpha = 0.08f).compositeOver(base),
+                    surfaceVariant = preset.primary.copy(alpha = 0.12f).compositeOver(base)
+                )
+            }
         }
         // 2️⃣ Dynamic colour (Material You)
         themeState.useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
@@ -94,12 +91,26 @@ fun TodoAppTheme(
             else dynamicLightColorScheme(context)
         }
         // 3️⃣ Static fallback
-        darkTheme -> darkColorScheme(
-            primary = Purple80, secondary = PurpleGrey80, tertiary = Pink80
-        )
-        else -> lightColorScheme(
-            primary = Purple40, secondary = PurpleGrey40, tertiary = Pink40
-        )
+        darkTheme -> {
+            val base = Color(0xFF121212)
+            darkColorScheme(
+                primary = Purple80,
+                secondary = PurpleGrey80,
+                tertiary = Pink80,
+                background = Purple80.copy(alpha = 0.08f).compositeOver(base),
+                surface = Purple80.copy(alpha = 0.12f).compositeOver(base)
+            )
+        }
+        else -> {
+            val base = Color.White
+            lightColorScheme(
+                primary = Purple40,
+                secondary = PurpleGrey40,
+                tertiary = Pink40,
+                background = Purple40.copy(alpha = 0.05f).compositeOver(base),
+                surface = Purple40.copy(alpha = 0.08f).compositeOver(base)
+            )
+        }
     }
 
     // Synchronise the status-bar colour with the theme
@@ -107,7 +118,7 @@ fun TodoAppTheme(
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as Activity).window
-            window.statusBarColor = colorScheme.primary.toArgb()
+            window.statusBarColor = colorScheme.background.toArgb()
             WindowCompat
                 .getInsetsController(window, view)
                 .isAppearanceLightStatusBars = !darkTheme

@@ -1,11 +1,18 @@
 package com.example.todoapp
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import com.example.todoapp.data.TodoDatabase
+import com.example.todoapp.data.notification.PomodoroNotificationManager
+import com.example.todoapp.data.notification.TaskNotificationManager
 import com.example.todoapp.data.notification.WorkManagerReminderScheduler
 import com.example.todoapp.data.remote.FirebaseTaskDataSource
 import com.example.todoapp.repository.TodoRepository
@@ -13,37 +20,41 @@ import com.example.todoapp.ui.navigation.TodoApp
 import com.example.todoapp.ui.theme.AppThemeState
 import com.example.todoapp.ui.theme.TodoAppTheme
 import com.example.todoapp.viewmodel.PomodoroViewModel
+import com.example.todoapp.viewmodel.PomodoroViewModelFactory
 import com.example.todoapp.viewmodel.TodoViewModel
 import com.example.todoapp.viewmodel.TodoViewModelFactory
 
 /**
  * Single Activity — the entry point of the app.
- *
- * Hosts the [TodoApp] composable which manages bottom-navigation
- * between the Tasks screen, the Pomodoro timer screen, and the
- * colour customisation sheet.
- *
- * [AppThemeState] is held here so it survives configuration changes
- * (via Compose's `remember` in [setContent]) and is threaded into
- * both the theme wrapper and the navigation shell.
  */
 class MainActivity : ComponentActivity() {
+
+    private val requestPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted: Boolean -> }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        askNotificationPermission()
 
         // ── Manual DI ────────────────────────────────────────────────────
         val database          = TodoDatabase.getDatabase(applicationContext)
         val remoteDataSource  = FirebaseTaskDataSource()
         val repository        = TodoRepository(database.todoDao(), remoteDataSource)
+        
+        // Task Reminders & Completion
         val reminderScheduler = WorkManagerReminderScheduler(applicationContext)
-        val factory           = TodoViewModelFactory(repository, reminderScheduler)
+        val taskNotificationManager = TaskNotificationManager(applicationContext)
+        val todoFactory       = TodoViewModelFactory(repository, reminderScheduler, taskNotificationManager)
+        val todoViewModel     = ViewModelProvider(this, todoFactory)[TodoViewModel::class.java]
 
-        val todoViewModel     = ViewModelProvider(this, factory)[TodoViewModel::class.java]
-        val pomodoroViewModel = ViewModelProvider(this)[PomodoroViewModel::class.java]
+        // Pomodoro Timer
+        val pomodoroNotificationManager = PomodoroNotificationManager(applicationContext)
+        val pomodoroFactory             = PomodoroViewModelFactory(pomodoroNotificationManager)
+        val pomodoroViewModel          = ViewModelProvider(this, pomodoroFactory)[PomodoroViewModel::class.java]
 
-        // Theme state — survives recomposition, held by the Activity lifecycle
+        // Theme state
         val themeState = AppThemeState()
 
         setContent {
@@ -53,6 +64,16 @@ class MainActivity : ComponentActivity() {
                     pomodoroViewModel = pomodoroViewModel,
                     themeState        = themeState
                 )
+            }
+        }
+    }
+
+    private fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
     }

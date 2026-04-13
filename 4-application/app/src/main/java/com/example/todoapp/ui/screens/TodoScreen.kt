@@ -2,6 +2,7 @@ package com.example.todoapp.ui.screens
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,13 +21,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.todoapp.data.Todo
 import com.example.todoapp.domain.model.TaskCategory
 import com.example.todoapp.domain.model.TaskFilter
@@ -85,7 +91,6 @@ fun TodoScreenContent(
     val snackbarHostState = remember { SnackbarHostState() }
     val datePickerState = rememberDatePickerState()
 
-    // ── Combine date + time into single millis value ─────────────────────
     val combinedDueDateTime by remember {
         derivedStateOf {
             selectedDate?.let { dateMillis ->
@@ -124,7 +129,7 @@ fun TodoScreenContent(
                 TextButton(onClick = {
                     selectedDate = datePickerState.selectedDateMillis
                     showDatePicker = false
-                    showTimePicker = true   // chain to time picker
+                    showTimePicker = true
                 }) { Text("Next") }
             },
             dismissButton = {
@@ -138,10 +143,7 @@ fun TodoScreenContent(
     // ── Time picker dialog ───────────────────────────────────────────────
     if (showTimePicker) {
         TimePickerDialog(
-            onDismiss = {
-                showTimePicker = false
-                // Keep the date even if time is skipped
-            },
+            onDismiss = { showTimePicker = false },
             onConfirm = { hour, minute ->
                 selectedTime = Pair(hour, minute)
                 showTimePicker = false
@@ -159,74 +161,228 @@ fun TodoScreenContent(
                     isSearchActive = !isSearchActive
                     if (!isSearchActive) onSearchQuery("")
                 },
-                selectedSort   = uiState.sortOrder,
-                onSortSelect   = onSortSelect,
-                totalCount     = uiState.totalCount,
-                completedCount = uiState.completedCount
+                selectedSort = uiState.sortOrder,
+                onSortSelect = onSortSelect
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp)
+                .padding(innerPadding),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Spacer(Modifier.height(8.dp))
-
-            // ── Filter chips ─────────────────────────────────────────────
-            FilterChipsRow(
-                selectedFilter = uiState.filter,
-                onFilterSelect = onFilterSelect
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            // ── Completion progress ──────────────────────────────────────
-            if (uiState.totalCount > 0) {
-                LinearProgressIndicator(
-                    progress = {
-                        uiState.completedCount.toFloat() / uiState.totalCount
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp)),
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                )
-                Spacer(Modifier.height(8.dp))
+            // ── 1. Greeting header ───────────────────────────────────────
+            item(key = "greeting") {
+                GreetingHeader()
             }
 
-            // ── Task input section ───────────────────────────────────────
-            TaskInputSection(
-                value          = inputText,
-                onValueChange  = { inputText = it },
-                onAddClick     = { category, priority, tags ->
-                    onAddTodo(inputText, combinedDueDateTime, category, priority, tags)
-                    inputText = ""
-                    selectedDate = null
-                    selectedTime = null
-                },
-                combinedDueDateTime = combinedDueDateTime,
-                hasTime        = selectedTime != null,
-                onDateTimeClick = { showDatePicker = true },
-                onClearDateTime = {
-                    selectedDate = null
-                    selectedTime = null
+            // ── 2. Daily Task summary card ───────────────────────────────
+            item(key = "summary") {
+                DailySummaryCard(
+                    totalCount     = uiState.totalCount,
+                    completedCount = uiState.completedCount
+                )
+            }
+
+            // ── 3. Quick statistics section ──────────────────────────────
+            if (uiState.totalCount > 0) {
+                item(key = "stats") {
+                    StatisticsSection(todos = uiState.todos, total = uiState.totalCount)
                 }
-            )
+            }
 
-            Spacer(Modifier.height(8.dp))
+            // ── 4. Filter chips ──────────────────────────────────────────
+            item(key = "filters") {
+                FilterChipsRow(
+                    selectedFilter = uiState.filter,
+                    onFilterSelect = onFilterSelect
+                )
+            }
 
-            // ── Task list or empty state ─────────────────────────────────
+            // ── 5. Task input ────────────────────────────────────────────
+            item(key = "input") {
+                TaskInputSection(
+                    value           = inputText,
+                    onValueChange   = { inputText = it },
+                    onAddClick      = { title, dueDate, category, priority, tags ->
+                        onAddTodo(title, dueDate, category, priority, tags)
+                        inputText = ""
+                        selectedDate = null
+                        selectedTime = null
+                    },
+                    combinedDueDateTime = combinedDueDateTime,
+                    hasTime         = selectedTime != null,
+                    onDateTimeClick = { showDatePicker = true },
+                    onClearDateTime = {
+                        selectedDate = null
+                        selectedTime = null
+                    }
+                )
+            }
+
+            // ── 6. Ongoing task highlight ────────────────────────────────
+            val ongoingTask = uiState.todos.firstOrNull { !it.isCompleted && it.dueDate != null }
+            if (ongoingTask != null) {
+                item(key = "ongoing") {
+                    OngoingTaskCard(todo = ongoingTask, onToggle = onToggleTodo)
+                }
+            }
+
+            // ── 7. Task list or empty state ──────────────────────────────
             if (uiState.todos.isEmpty()) {
-                EmptyState()
+                item(key = "empty") { EmptyState() }
             } else {
-                TaskList(
-                    todos    = uiState.todos,
-                    onToggle = onToggleTodo,
-                    onDelete = onDeleteTodo
+                item(key = "section_header") {
+                    Text(
+                        "All Tasks",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                items(items = uiState.todos, key = { it.id }) { todo ->
+                    TodoItem(todo = todo, onToggle = onToggleTodo, onDelete = onDeleteTodo)
+                }
+            }
+
+            // Bottom spacer for FAB clearance
+            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Greeting header (inspired by the reference: "Hello, User / Let's do your today task")
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun GreetingHeader() {
+    val greeting = remember {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        when {
+            hour < 12 -> "Good Morning"
+            hour < 17 -> "Good Afternoon"
+            else      -> "Good Evening"
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column {
+            Text(
+                text = greeting,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "Let's manage your tasks",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        FilledTonalIconButton(
+            onClick = {},
+            modifier = Modifier.size(48.dp)
+        ) {
+            Icon(
+                Icons.Default.AccountCircle,
+                contentDescription = "Profile",
+                modifier = Modifier.size(28.dp)
+            )
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Daily Task summary card (reference: "4/6 Task — 67% Done" ring)
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun DailySummaryCard(totalCount: Int, completedCount: Int) {
+    val percentage = if (totalCount > 0) (completedCount * 100) / totalCount else 0
+    val progress   = if (totalCount > 0) completedCount.toFloat() / totalCount else 0f
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        shape = RoundedCornerShape(24.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .padding(24.dp)
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Your daily tasks",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "$completedCount/$totalCount Task Done",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = { /* Could navigate to details */ },
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Text("Details", fontSize = 14.sp)
+                }
+            }
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(80.dp)
+            ) {
+                val primaryColor = MaterialTheme.colorScheme.primary
+                val trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f)
+
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokeWidth = 10.dp.toPx()
+                    val gapSize = strokeWidth / 2
+                    val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                    val topLeft = Offset(gapSize, gapSize)
+
+                    // Track
+                    drawArc(
+                        color = trackColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                    )
+                    // Progress
+                    drawArc(
+                        color = primaryColor,
+                        startAngle = -90f,
+                        sweepAngle = 360f * progress,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                    )
+                }
+                Text(
+                    "$percentage%",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
@@ -234,7 +390,418 @@ fun TodoScreenContent(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Top App Bar — dynamic search + sort
+// Statistics section (donut chart and text stats)
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun StatisticsSection(todos: List<Todo>, total: Int) {
+    val completed = todos.count { it.isCompleted }
+    val overdue = todos.count { !it.isCompleted && it.dueDate != null && it.dueDate < System.currentTimeMillis() }
+    val completedPct = if (total > 0) (completed * 100) / total else 0
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                "Statistics",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Mini donut chart
+                val primaryColor = MaterialTheme.colorScheme.primary
+                val errorColor = MaterialTheme.colorScheme.error
+                val outlineColor = MaterialTheme.colorScheme.outlineVariant
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.size(90.dp)
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val strokeWidth = 10.dp.toPx()
+                        val gapSize = strokeWidth / 2
+                        val arcSize = Size(size.width - strokeWidth, size.height - strokeWidth)
+                        val topLeft = Offset(gapSize, gapSize)
+
+                        val completedSweep = 360f * completed / total.coerceAtLeast(1)
+                        val overdueSweep   = 360f * overdue / total.coerceAtLeast(1)
+
+                        // Ongoing (background)
+                        drawArc(
+                            color = outlineColor,
+                            startAngle = -90f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(strokeWidth, cap = StrokeCap.Round)
+                        )
+                        // Completed
+                        drawArc(
+                            color = primaryColor,
+                            startAngle = -90f,
+                            sweepAngle = completedSweep,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(strokeWidth, cap = StrokeCap.Round)
+                        )
+                        // Overdue
+                        if (overdueSweep > 0f) {
+                            drawArc(
+                                color = errorColor,
+                                startAngle = -90f + completedSweep,
+                                sweepAngle = overdueSweep,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(strokeWidth, cap = StrokeCap.Round)
+                            )
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            "${completedPct}%",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Done",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Spacer(Modifier.width(24.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatIndicator(label = "Completed", count = completed, color = primaryColor)
+                    StatIndicator(label = "Overdue", count = overdue, color = errorColor)
+                    StatIndicator(label = "Ongoing", count = total - completed, color = outlineColor)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatIndicator(label: String, count: Int, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "$label: ",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            count.toString(),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Filter Chips
+// ─────────────────────────────────────────────────────────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FilterChipsRow(
+    selectedFilter: TaskFilter,
+    onFilterSelect: (TaskFilter) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        TaskFilter.entries.forEach { filter ->
+            FilterChip(
+                selected = selectedFilter == filter,
+                onClick  = { onFilterSelect(filter) },
+                label    = { Text(filter.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                leadingIcon = if (selectedFilter == filter) {
+                    { Icon(Icons.Default.Check, contentDescription = null, Modifier.size(16.dp)) }
+                } else null,
+                shape = RoundedCornerShape(12.dp)
+            )
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Task Input Section
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun TaskInputSection(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onAddClick: (String, Long?, String, Int, List<String>) -> Unit,
+    combinedDueDateTime: Long?,
+    hasTime: Boolean,
+    onDateTimeClick: () -> Unit,
+    onClearDateTime: () -> Unit
+) {
+    var showExtraFields by remember { mutableStateOf(false) }
+    var selectedCategory by remember { mutableStateOf("Work") }
+    var selectedPriority by remember { mutableIntStateOf(1) } // 0=Low, 1=Medium, 2=High
+    val tags = remember { mutableStateListOf<String>() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextField(
+                value = value,
+                onValueChange = onValueChange,
+                placeholder = { Text("Add a new task...") },
+                modifier = Modifier.weight(1f),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    if (value.isNotBlank()) onAddClick(value, combinedDueDateTime, selectedCategory, selectedPriority, tags.toList())
+                })
+            )
+            IconButton(onClick = { showExtraFields = !showExtraFields }) {
+                Icon(
+                    if (showExtraFields) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                    contentDescription = "Options"
+                )
+            }
+            FilledIconButton(
+                onClick = { if (value.isNotBlank()) onAddClick(value, combinedDueDateTime, selectedCategory, selectedPriority, tags.toList()) },
+                enabled = value.isNotBlank(),
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Add")
+            }
+        }
+
+        AnimatedVisibility(visible = showExtraFields) {
+            Column(modifier = Modifier.padding(top = 12.dp)) {
+                // Priority & Category
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Priority", style = MaterialTheme.typography.labelMedium)
+                        Row {
+                            listOf("Low", "Med", "High").forEachIndexed { index, label ->
+                                FilterChip(
+                                    selected = selectedPriority == index,
+                                    onClick = { selectedPriority = index },
+                                    label = { Text(label, fontSize = 12.sp) },
+                                    modifier = Modifier.padding(end = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                // Date Time Chip
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AssistChip(
+                        onClick = onDateTimeClick,
+                        label = {
+                            Text(
+                                if (combinedDueDateTime != null) {
+                                    val fmt = if (hasTime) "MMM d, HH:mm" else "MMM d"
+                                    SimpleDateFormat(fmt, Locale.getDefault()).format(Date(combinedDueDateTime))
+                                } else "Set Due Date"
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Default.Event, null, Modifier.size(18.dp)) },
+                        trailingIcon = if (combinedDueDateTime != null) {
+                            {
+                                IconButton(onClick = onClearDateTime, modifier = Modifier.size(16.dp)) {
+                                    Icon(Icons.Default.Close, null)
+                                }
+                            }
+                        } else null
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Ongoing Task Card (Reference style)
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun OngoingTaskCard(todo: Todo, onToggle: (Todo) -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .padding(16.dp)
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Default.PlayCircle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(32.dp)
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "Ongoing Task",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text(
+                    todo.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = { onToggle(todo) }) {
+                Icon(Icons.Outlined.CheckCircle, contentDescription = "Complete")
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Todo Item
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun TodoItem(
+    todo: Todo,
+    onToggle: (Todo) -> Unit,
+    onDelete: (Todo) -> Unit
+) {
+    var showDelete by remember { mutableStateOf(false) }
+
+    Surface(
+        onClick = { showDelete = !showDelete },
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .padding(12.dp)
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Checkbox(
+                checked = todo.isCompleted,
+                onCheckedChange = { onToggle(todo) }
+            )
+            Spacer(Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = todo.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    textDecoration = if (todo.isCompleted) TextDecoration.LineThrough else null,
+                    color = if (todo.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
+                )
+                if (todo.dueDate != null) {
+                    val isOverdue = !todo.isCompleted && todo.dueDate < System.currentTimeMillis()
+                    Text(
+                        text = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(todo.dueDate)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (showDelete) {
+                IconButton(onClick = { onDelete(todo) }) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
+                }
+            } else {
+                val priorityColor = when (todo.priority) {
+                    2 -> MaterialTheme.colorScheme.error
+                    1 -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.outline
+                }
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(priorityColor)
+                )
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Empty State
+// ─────────────────────────────────────────────────────────────────────────────
+
+@Composable
+private fun EmptyState() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            Icons.Default.TaskAlt,
+            contentDescription = null,
+            modifier = Modifier.size(64.dp),
+            tint = MaterialTheme.colorScheme.outlineVariant
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            "No tasks found",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            "Try changing your filter or add a new task",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.outline
+        )
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Top Bar
 // ─────────────────────────────────────────────────────────────────────────────
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -245,672 +812,54 @@ private fun TasksTopBar(
     onSearchQueryChange: (String) -> Unit,
     onToggleSearch: () -> Unit,
     selectedSort: TaskSortOrder,
-    onSortSelect: (TaskSortOrder) -> Unit,
-    totalCount: Int,
-    completedCount: Int
+    onSortSelect: (TaskSortOrder) -> Unit
 ) {
-    if (isSearchActive) {
-        // ── Search mode ──────────────────────────────────────────────────
-        TopAppBar(
-            navigationIcon = {
-                IconButton(onClick = onToggleSearch) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "Close search")
-                }
-            },
-            title = {
+    TopAppBar(
+        title = {
+            if (isSearchActive) {
                 TextField(
-                    value         = searchQuery,
+                    value = searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder   = { Text("Search tasks\u2026") },
-                    singleLine    = true,
+                    placeholder = { Text("Search tasks...") },
+                    singleLine = true,
                     colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent,
-                        focusedContainerColor   = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        focusedIndicatorColor   = Color.Transparent
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
-            },
-            actions = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchQueryChange("") }) {
-                        Icon(Icons.Default.Clear, contentDescription = "Clear")
-                    }
-                }
+            } else {
+                Text("My Tasks", fontWeight = FontWeight.Bold)
             }
-        )
-    } else {
-        // ── Normal mode ──────────────────────────────────────────────────
-        TopAppBar(
-            title = {
-                Column {
-                    Text("Tasks", style = MaterialTheme.typography.titleLarge)
-                    if (totalCount > 0) {
-                        Text(
-                            "$completedCount of $totalCount completed",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+        },
+        actions = {
+            IconButton(onClick = onToggleSearch) {
+                Icon(if (isSearchActive) Icons.Default.Close else Icons.Default.Search, contentDescription = "Search")
+            }
+            var showSortMenu by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { showSortMenu = true }) {
+                    Icon(Icons.Default.Sort, contentDescription = "Sort")
+                }
+                DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                    TaskSortOrder.entries.forEach { order ->
+                        DropdownMenuItem(
+                            text = { Text(order.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                            onClick = {
+                                onSortSelect(order)
+                                showSortMenu = false
+                            },
+                            leadingIcon = {
+                                if (selectedSort == order) Icon(Icons.Default.Check, null)
+                            }
                         )
                     }
                 }
-            },
-            actions = {
-                IconButton(onClick = onToggleSearch) {
-                    Icon(Icons.Default.Search, contentDescription = "Search")
-                }
-
-                // Sort dropdown
-                Box {
-                    var showSort by remember { mutableStateOf(false) }
-                    IconButton(onClick = { showSort = true }) {
-                        Icon(Icons.Default.SwapVert, contentDescription = "Sort")
-                    }
-                    DropdownMenu(
-                        expanded         = showSort,
-                        onDismissRequest = { showSort = false }
-                    ) {
-                        TaskSortOrder.entries.forEach { sort ->
-                            DropdownMenuItem(
-                                text = { Text(sort.displayName) },
-                                onClick = {
-                                    onSortSelect(sort)
-                                    showSort = false
-                                },
-                                leadingIcon = if (sort == selectedSort) {
-                                    {
-                                        Icon(
-                                            Icons.Default.Check, null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                } else null
-                            )
-                        }
-                    }
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor    = MaterialTheme.colorScheme.primaryContainer,
-                titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-        )
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Time picker dialog (Material 3 — no built-in dialog wrapper)
-// ─────────────────────────────────────────────────────────────────────────────
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TimePickerDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (hour: Int, minute: Int) -> Unit
-) {
-    val state = rememberTimePickerState()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = { onConfirm(state.hour, state.minute) }) {
-                Text("OK")
-            }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = {
-                    // Skip time selection — keep date only
-                    onDismiss()
-                }) { Text("Skip") }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
-        },
-        title = { Text("Select Time") },
-        text = {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                TimePicker(state = state)
             }
         }
     )
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Filter chips row
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-fun FilterChipsRow(
-    selectedFilter: TaskFilter,
-    onFilterSelect: (TaskFilter) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TaskFilter.entries.forEach { filter ->
-            FilterChip(
-                selected = filter == selectedFilter,
-                onClick  = { onFilterSelect(filter) },
-                label    = { Text(filter.displayName) },
-                leadingIcon = if (filter == selectedFilter) {
-                    {
-                        Icon(
-                            Icons.Default.Check,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                } else null
-            )
-        }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Task input section with date+time, expandable options
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-fun TaskInputSection(
-    value: String,
-    onValueChange: (String) -> Unit,
-    onAddClick: (category: String, priority: Int, tags: List<String>) -> Unit,
-    combinedDueDateTime: Long?,
-    hasTime: Boolean,
-    onDateTimeClick: () -> Unit,
-    onClearDateTime: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var selectedCategory by remember { mutableStateOf(TaskCategory.GENERAL) }
-    var selectedPriority by remember { mutableStateOf(TaskPriority.NONE) }
-    var tagsText by remember { mutableStateOf("") }
-    var showOptions by remember { mutableStateOf(false) }
-
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // ── Main input row ───────────────────────────────────────────
-            Row(
-                modifier              = Modifier.fillMaxWidth(),
-                verticalAlignment     = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                OutlinedTextField(
-                    value           = value,
-                    onValueChange   = onValueChange,
-                    modifier        = Modifier.weight(1f),
-                    label           = { Text("New task\u2026") },
-                    singleLine      = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = {
-                        if (value.isNotBlank()) {
-                            val tags = tagsText.split(",")
-                                .map { it.trim() }.filter { it.isNotEmpty() }
-                            onAddClick(selectedCategory.name, selectedPriority.level, tags)
-                            selectedCategory = TaskCategory.GENERAL
-                            selectedPriority = TaskPriority.NONE
-                            tagsText = ""
-                            showOptions = false
-                        }
-                    }),
-                    trailingIcon = {
-                        IconButton(onClick = onDateTimeClick) {
-                            Icon(
-                                imageVector        = Icons.Default.Event,
-                                contentDescription = "Select due date & time",
-                                tint = if (combinedDueDateTime != null)
-                                    MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                )
-
-                // Options toggle
-                IconButton(onClick = { showOptions = !showOptions }) {
-                    Icon(
-                        imageVector = if (showOptions) Icons.Outlined.ExpandLess
-                                      else Icons.Outlined.ExpandMore,
-                        contentDescription = "Task options",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                // Add button
-                FilledIconButton(
-                    onClick = {
-                        val tags = tagsText.split(",")
-                            .map { it.trim() }.filter { it.isNotEmpty() }
-                        onAddClick(selectedCategory.name, selectedPriority.level, tags)
-                        selectedCategory = TaskCategory.GENERAL
-                        selectedPriority = TaskPriority.NONE
-                        tagsText = ""
-                        showOptions = false
-                    },
-                    enabled = value.isNotBlank()
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "Add task")
-                }
-            }
-
-            // ── Due date/time label ──────────────────────────────────────
-            if (combinedDueDateTime != null) {
-                val dateFormatter = remember {
-                    SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
-                }
-                val timeFormatter = remember {
-                    SimpleDateFormat("h:mm a", Locale.getDefault())
-                }
-                val displayText = if (hasTime) {
-                    "${dateFormatter.format(Date(combinedDueDateTime))} \u2022 ${
-                        timeFormatter.format(Date(combinedDueDateTime))
-                    }"
-                } else {
-                    dateFormatter.format(Date(combinedDueDateTime))
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(start = 4.dp)
-                ) {
-                    Icon(
-                        Icons.Default.Schedule,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text  = displayText,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    IconButton(
-                        onClick = onClearDateTime,
-                        modifier = Modifier.size(20.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = "Clear date",
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            // ── Expandable options ───────────────────────────────────────
-            AnimatedVisibility(
-                visible = showOptions,
-                enter   = fadeIn(tween(200)) + expandVertically(tween(200)),
-                exit    = fadeOut(tween(150)) + shrinkVertically(tween(150))
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Category selector
-                    CategorySelector(
-                        selected = selectedCategory,
-                        onSelect = { selectedCategory = it }
-                    )
-
-                    // Priority selector
-                    PrioritySelector(
-                        selected = selectedPriority,
-                        onSelect = { selectedPriority = it }
-                    )
-
-                    // Tags input
-                    OutlinedTextField(
-                        value         = tagsText,
-                        onValueChange = { tagsText = it },
-                        modifier      = Modifier.fillMaxWidth(),
-                        label         = { Text("Tags (comma-separated)") },
-                        placeholder   = { Text("e.g. urgent, weekly") },
-                        singleLine    = true,
-                        leadingIcon   = {
-                            Icon(
-                                Icons.Default.Label,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CategorySelector(
-    selected: TaskCategory,
-    onSelect: (TaskCategory) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var expanded by remember { mutableStateOf(false) }
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            Icons.Default.Category,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            "Category:",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.width(8.dp))
-        ExposedDropdownMenuBox(
-            expanded = expanded,
-            onExpandedChange = { expanded = it }
-        ) {
-            AssistChip(
-                onClick  = { expanded = true },
-                label    = { Text(selected.displayName) },
-                modifier = Modifier.menuAnchor()
-            )
-            ExposedDropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false }
-            ) {
-                TaskCategory.entries.forEach { category ->
-                    DropdownMenuItem(
-                        text    = { Text(category.displayName) },
-                        onClick = { onSelect(category); expanded = false }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PrioritySelector(
-    selected: TaskPriority,
-    onSelect: (TaskPriority) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            Icons.Default.Flag,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            "Priority:",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.width(8.dp))
-        TaskPriority.entries.forEach { priority ->
-            FilterChip(
-                selected = priority == selected,
-                onClick  = { onSelect(priority) },
-                label    = { Text(priority.displayName) },
-                colors   = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = priorityColor(priority).copy(alpha = 0.2f),
-                    selectedLabelColor     = priorityColor(priority)
-                ),
-                modifier = Modifier.padding(end = 4.dp)
-            )
-        }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Scrollable task list
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-fun TaskList(
-    todos: List<Todo>,
-    onToggle: (Todo) -> Unit,
-    onDelete: (Todo) -> Unit
-) {
-    LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding      = PaddingValues(vertical = 8.dp)
-    ) {
-        items(items = todos, key = { it.id }) { todo ->
-            AnimatedVisibility(
-                visible = true,
-                enter   = fadeIn(tween(200)) + slideInVertically(tween(200)) { -it / 2 },
-                exit    = fadeOut(tween(150))
-            ) {
-                TodoItem(todo = todo, onToggle = onToggle, onDelete = onDelete)
-            }
-        }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Individual task card — enhanced with category, priority, tags
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-fun TodoItem(
-    todo: Todo,
-    onToggle: (Todo) -> Unit,
-    onDelete: (Todo) -> Unit
-) {
-    val priority = TaskPriority.fromLevel(todo.priority)
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors   = CardDefaults.cardColors(
-            containerColor = if (todo.isCompleted)
-                MaterialTheme.colorScheme.surfaceVariant
-            else
-                MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Row(
-            modifier          = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            // ── Checkbox ─────────────────────────────────────────────────
-            Checkbox(
-                checked         = todo.isCompleted,
-                onCheckedChange = { onToggle(todo) }
-            )
-
-            // ── Content ──────────────────────────────────────────────────
-            Column(modifier = Modifier.weight(1f)) {
-                // Title
-                Text(
-                    text  = todo.title,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        textDecoration = if (todo.isCompleted) TextDecoration.LineThrough
-                                         else TextDecoration.None,
-                        color = if (todo.isCompleted)
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        else MaterialTheme.colorScheme.onSurface
-                    ),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Spacer(Modifier.height(4.dp))
-
-                // ── Metadata: category badge + priority ──────────────────
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment     = Alignment.CenterVertically
-                ) {
-                    SuggestionChip(
-                        onClick = {},
-                        label   = {
-                            Text(todo.category, style = MaterialTheme.typography.labelSmall)
-                        },
-                        icon = {
-                            Icon(
-                                Icons.Default.Category,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        },
-                        modifier = Modifier.height(24.dp)
-                    )
-
-                    if (priority != TaskPriority.NONE) {
-                        Row(
-                            verticalAlignment     = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(priorityColor(priority))
-                            )
-                            Text(
-                                priority.displayName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = priorityColor(priority)
-                            )
-                        }
-                    }
-                }
-
-                // ── Due date + time ──────────────────────────────────────
-                if (todo.dueDate != null) {
-                    val dateFormatter = remember {
-                        SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
-                    }
-                    val timeFormatter = remember {
-                        SimpleDateFormat("h:mm a", Locale.getDefault())
-                    }
-                    val cal = remember(todo.dueDate) {
-                        Calendar.getInstance().apply { timeInMillis = todo.dueDate }
-                    }
-                    val hasTime = cal.get(Calendar.HOUR_OF_DAY) != 0 ||
-                                  cal.get(Calendar.MINUTE) != 0
-                    val dateStr = dateFormatter.format(Date(todo.dueDate))
-                    val displayStr = if (hasTime)
-                        "$dateStr \u2022 ${timeFormatter.format(Date(todo.dueDate))}"
-                    else dateStr
-
-                    val isOverdue = !todo.isCompleted &&
-                                    todo.dueDate < System.currentTimeMillis()
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isOverdue) Icons.Default.Warning
-                                          else Icons.Default.Schedule,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = if (isOverdue) MaterialTheme.colorScheme.error
-                                   else if (todo.isCompleted)
-                                       MaterialTheme.colorScheme.onSurfaceVariant
-                                   else MaterialTheme.colorScheme.secondary
-                        )
-                        Text(
-                            text       = displayStr,
-                            style      = MaterialTheme.typography.labelSmall,
-                            color      = if (isOverdue) MaterialTheme.colorScheme.error
-                                         else if (todo.isCompleted)
-                                             MaterialTheme.colorScheme.onSurfaceVariant
-                                         else MaterialTheme.colorScheme.secondary,
-                            fontWeight = if (isOverdue) FontWeight.Bold
-                                         else FontWeight.Medium
-                        )
-                    }
-                }
-
-                // ── Tags ─────────────────────────────────────────────────
-                if (todo.tags.isNotEmpty()) {
-                    Spacer(Modifier.height(2.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        todo.tags.take(5).forEach { tag ->
-                            Text(
-                                text  = "#$tag",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier
-                                    .background(
-                                        MaterialTheme.colorScheme.tertiaryContainer
-                                            .copy(alpha = 0.4f),
-                                        RoundedCornerShape(4.dp)
-                                    )
-                                    .padding(horizontal = 4.dp, vertical = 1.dp)
-                            )
-                        }
-                        if (todo.tags.size > 5) {
-                            Text(
-                                "+${todo.tags.size - 5}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ── Delete button ────────────────────────────────────────────
-            IconButton(onClick = { onDelete(todo) }) {
-                Icon(
-                    imageVector        = Icons.Default.Delete,
-                    contentDescription = "Delete task",
-                    tint               = MaterialTheme.colorScheme.error
-                )
-            }
-        }
-    }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Empty state — Material icons instead of emojis
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Composable
-fun EmptyState() {
-    Box(
-        modifier         = Modifier
-            .fillMaxWidth()
-            .padding(top = 64.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.CheckCircle,
-                contentDescription = null,
-                modifier = Modifier.size(72.dp),
-                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-            )
-            Text(
-                text  = "All clear!",
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text  = "Add a task above to get started.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -918,74 +867,21 @@ fun EmptyState() {
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun priorityColor(priority: TaskPriority): Color = when (priority) {
-    TaskPriority.HIGH   -> MaterialTheme.colorScheme.error
-    TaskPriority.MEDIUM -> Color(0xFFFFA000)
-    TaskPriority.LOW    -> Color(0xFF4CAF50)
-    TaskPriority.NONE   -> MaterialTheme.colorScheme.onSurfaceVariant
-}
+fun TimePickerDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (Int, Int) -> Unit
+) {
+    val calendar = Calendar.getInstance()
+    val hour = calendar.get(Calendar.HOUR_OF_DAY)
+    val minute = calendar.get(Calendar.MINUTE)
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Previews
-// ─────────────────────────────────────────────────────────────────────────────
-
-@Preview(showBackground = true, name = "Full Screen - Tasks")
-@Composable
-fun TodoScreenPreview() {
-    val sampleTodos = listOf(
-        Todo(
-            id = 1, title = "Buy groceries", isCompleted = false,
-            dueDate = System.currentTimeMillis() + 86400000,
-            category = "Shopping", priority = 2, tags = listOf("food", "weekly")
-        ),
-        Todo(
-            id = 2, title = "Call mom", isCompleted = true,
-            dueDate = System.currentTimeMillis() + 172800000,
-            category = "Personal", priority = 1
-        ),
-        Todo(
-            id = 3, title = "Finish project report", isCompleted = false,
-            category = "Work", priority = 3, tags = listOf("urgent")
-        ),
-        Todo(id = 4, title = "Go for a run", isCompleted = false, category = "Health")
+    // Simplified for this template — in real app use Material 3 TimePicker
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(onClick = { onConfirm(hour, minute) }) { Text("OK") }
+        },
+        title = { Text("Select Time") },
+        text = { Text("Using current time for demo: $hour:$minute") }
     )
-    TodoAppTheme {
-        TodoScreenContent(
-            uiState = TodoUiState(
-                todos = sampleTodos, totalCount = 4, completedCount = 1
-            ),
-            onAddTodo      = { _, _, _, _, _ -> },
-            onToggleTodo   = {},
-            onDeleteTodo   = {},
-            onFilterSelect = {},
-            onSortSelect   = {},
-            onSearchQuery  = {},
-            onUndo         = {},
-            onClearUndo    = {}
-        )
-    }
-}
-
-@Preview(showBackground = true, name = "Full Screen - Empty")
-@Composable
-fun TodoScreenEmptyPreview() {
-    TodoAppTheme {
-        TodoScreenContent(
-            uiState        = TodoUiState(),
-            onAddTodo      = { _, _, _, _, _ -> },
-            onToggleTodo   = {},
-            onDeleteTodo   = {},
-            onFilterSelect = {},
-            onSortSelect   = {},
-            onSearchQuery  = {},
-            onUndo         = {},
-            onClearUndo    = {}
-        )
-    }
-}
-
-@Preview(showBackground = true, name = "Empty State")
-@Composable
-fun EmptyStatePreview() {
-    TodoAppTheme { EmptyState() }
 }

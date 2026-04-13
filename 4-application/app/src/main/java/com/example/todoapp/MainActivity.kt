@@ -10,6 +10,7 @@ import com.example.todoapp.data.notification.WorkManagerReminderScheduler
 import com.example.todoapp.data.remote.FirebaseTaskDataSource
 import com.example.todoapp.repository.TodoRepository
 import com.example.todoapp.ui.navigation.TodoApp
+import com.example.todoapp.ui.theme.AppThemeState
 import com.example.todoapp.ui.theme.TodoAppTheme
 import com.example.todoapp.viewmodel.PomodoroViewModel
 import com.example.todoapp.viewmodel.TodoViewModel
@@ -19,7 +20,12 @@ import com.example.todoapp.viewmodel.TodoViewModelFactory
  * Single Activity — the entry point of the app.
  *
  * Hosts the [TodoApp] composable which manages bottom-navigation
- * between the Tasks screen and the Pomodoro timer screen.
+ * between the Tasks screen, the Pomodoro timer screen, and the
+ * colour customisation sheet.
+ *
+ * [AppThemeState] is held here so it survives configuration changes
+ * (via Compose's `remember` in [setContent]) and is threaded into
+ * both the theme wrapper and the navigation shell.
  */
 class MainActivity : ComponentActivity() {
 
@@ -37,11 +43,15 @@ class MainActivity : ComponentActivity() {
         val todoViewModel     = ViewModelProvider(this, factory)[TodoViewModel::class.java]
         val pomodoroViewModel = ViewModelProvider(this)[PomodoroViewModel::class.java]
 
+        // Theme state — survives recomposition, held by the Activity lifecycle
+        val themeState = AppThemeState()
+
         setContent {
-            TodoAppTheme {
+            TodoAppTheme(themeState = themeState) {
                 TodoApp(
                     todoViewModel     = todoViewModel,
-                    pomodoroViewModel = pomodoroViewModel
+                    pomodoroViewModel = pomodoroViewModel,
+                    themeState        = themeState
                 )
             }
         }

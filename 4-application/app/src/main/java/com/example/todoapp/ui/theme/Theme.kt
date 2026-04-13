@@ -10,44 +10,96 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-// Static fallback colour schemes for Android < 12 (no dynamic colour support)
-private val DarkColorScheme = darkColorScheme(
-    primary   = Purple80,
-    secondary = PurpleGrey80,
-    tertiary  = Pink80
-)
+// ─────────────────────────────────────────────────────────────────────────────
+// Observable theme state — survives recomposition, held by Activity
+// ─────────────────────────────────────────────────────────────────────────────
 
-private val LightColorScheme = lightColorScheme(
-    primary   = Purple40,
-    secondary = PurpleGrey40,
-    tertiary  = Pink40
-)
+/**
+ * Mutable, observable theme configuration.
+ *
+ * Held in [MainActivity] and threaded through [TodoAppTheme].
+ * When the user picks a new colour preset or toggles dynamic colour,
+ * the whole tree recomposes automatically.
+ */
+class AppThemeState {
+    /** Index into [ThemePresets]. -1 means "use system dynamic colour". */
+    var selectedPresetIndex by mutableIntStateOf(-1)
+
+    /** Whether to use Android 12+ dynamic colour (Material You). */
+    var useDynamicColor by mutableStateOf(true)
+
+    /** The currently active preset, or null when dynamic colour is on. */
+    val currentPreset: ThemePreset?
+        get() = if (useDynamicColor || selectedPresetIndex < 0) null
+                else ThemePresets.getOrNull(selectedPresetIndex)
+
+    /** Select a preset and disable dynamic colour. */
+    fun applyPreset(index: Int) {
+        selectedPresetIndex = index
+        useDynamicColor = false
+    }
+
+    /** Switch back to system dynamic colour. */
+    fun applyDynamic() {
+        useDynamicColor = true
+        selectedPresetIndex = -1
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Root theme composable
+// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Root theme composable for the app.
  *
- * - Android 12+ (API 31): uses Material You dynamic colour extracted from the wallpaper.
- * - Android < 12: falls back to the static purple/pink baseline scheme.
- * - Respects the system light/dark preference.
+ * - If [themeState] has a custom preset → builds a scheme from those colours.
+ * - If dynamic colour is enabled and the device supports it → Material You.
+ * - Otherwise → static purple/pink baseline.
  */
 @Composable
 fun TodoAppTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,     // Disable in previews or tests if needed
+    themeState: AppThemeState = AppThemeState(),
     content: @Composable () -> Unit
 ) {
+    val preset = themeState.currentPreset
+
     val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        // 1️⃣ User chose a custom preset
+        preset != null -> {
+            if (darkTheme) darkColorScheme(
+                primary   = preset.primaryDark,
+                secondary = preset.secondaryDark,
+                tertiary  = preset.tertiaryDark
+            ) else lightColorScheme(
+                primary   = preset.primary,
+                secondary = preset.secondary,
+                tertiary  = preset.tertiary
+            )
         }
-        darkTheme -> DarkColorScheme
-        else      -> LightColorScheme
+        // 2️⃣ Dynamic colour (Material You)
+        themeState.useDynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            val context = LocalContext.current
+            if (darkTheme) dynamicDarkColorScheme(context)
+            else dynamicLightColorScheme(context)
+        }
+        // 3️⃣ Static fallback
+        darkTheme -> darkColorScheme(
+            primary = Purple80, secondary = PurpleGrey80, tertiary = Pink80
+        )
+        else -> lightColorScheme(
+            primary = Purple40, secondary = PurpleGrey40, tertiary = Pink40
+        )
     }
 
     // Synchronise the status-bar colour with the theme

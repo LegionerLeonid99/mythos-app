@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.todoapp.data.notification.PomodoroNotificationManager
+import com.example.todoapp.data.preferences.PomodoroPreferences
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,11 +80,39 @@ data class PomodoroUiState(
  * or when the timer is reset.
  */
 class PomodoroViewModel(
+    private val repository: PomodoroPreferences,
     private val notificationManager: PomodoroNotificationManager? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PomodoroUiState())
     val state: StateFlow<PomodoroUiState> = _state.asStateFlow()
+
+    // Load persisted values on startup
+    init {
+        // Load persisted values on startup
+        viewModelScope.launch {
+            repository.intervalFlow.collect { (work, short, long) ->
+                _state.update { it.copy(
+                    intervals = PomodoroIntervals(work, short, long),
+                    // Update current time if timer isn't running
+                    timeRemainingMs = if (!it.isRunning) {
+                        PomodoroIntervals(work, short, long).durationMsFor(it.phase)
+                    } else it.timeRemainingMs
+                )}
+            }
+        }
+    }
+
+    // Helper to save current state to disk
+    private fun persistIntervals(intervals: PomodoroIntervals) {
+        viewModelScope.launch {
+            repository.saveIntervals(
+                intervals.workMinutes,
+                intervals.shortBreakMinutes,
+                intervals.longBreakMinutes
+            )
+        }
+    }
 
     private var timerJob: Job? = null
 
@@ -135,6 +164,7 @@ class PomodoroViewModel(
         val clamped = minutes.coerceIn(1, 120)
         _state.update { state ->
             val newIntervals = state.intervals.copy(workMinutes = clamped)
+            persistIntervals(newIntervals) // Triggers save
             val newRemaining = if (!state.isRunning && state.phase == PomodoroPhase.WORK)
                 newIntervals.durationMsFor(PomodoroPhase.WORK) else state.timeRemainingMs
             state.copy(intervals = newIntervals, timeRemainingMs = newRemaining)
@@ -145,6 +175,7 @@ class PomodoroViewModel(
         val clamped = minutes.coerceIn(1, 60)
         _state.update { state ->
             val newIntervals = state.intervals.copy(shortBreakMinutes = clamped)
+            persistIntervals(newIntervals) // Triggers save
             val newRemaining = if (!state.isRunning && state.phase == PomodoroPhase.SHORT_BREAK)
                 newIntervals.durationMsFor(PomodoroPhase.SHORT_BREAK) else state.timeRemainingMs
             state.copy(intervals = newIntervals, timeRemainingMs = newRemaining)
@@ -155,6 +186,7 @@ class PomodoroViewModel(
         val clamped = minutes.coerceIn(1, 60)
         _state.update { state ->
             val newIntervals = state.intervals.copy(longBreakMinutes = clamped)
+            persistIntervals(newIntervals) // Triggers save
             val newRemaining = if (!state.isRunning && state.phase == PomodoroPhase.LONG_BREAK)
                 newIntervals.durationMsFor(PomodoroPhase.LONG_BREAK) else state.timeRemainingMs
             state.copy(intervals = newIntervals, timeRemainingMs = newRemaining)
@@ -196,12 +228,13 @@ class PomodoroViewModel(
 }
 
 class PomodoroViewModelFactory(
+    private val repository: PomodoroPreferences,
     private val notificationManager: PomodoroNotificationManager
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(PomodoroViewModel::class.java)) {
-            return PomodoroViewModel(notificationManager) as T
+            return PomodoroViewModel(repository, notificationManager) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

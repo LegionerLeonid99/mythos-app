@@ -81,6 +81,9 @@ dependencies {
     // Navigation — multi-screen support (Tasks / Pomodoro)
     implementation(libs.androidx.navigation.compose)
 
+    // DataStore — persistent user preferences
+    implementation(libs.androidx.datastore.preferences)
+
     // Material Icons Extended — full MD3 icon set
     implementation(libs.androidx.material.icons.extended)
 

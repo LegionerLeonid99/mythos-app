@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
@@ -28,9 +29,13 @@ import androidx.core.view.WindowCompat
 /**
  * Mutable, observable theme configuration.
  */
-class AppThemeState {
-    var selectedPresetIndex by mutableIntStateOf(-1)
-    var useDynamicColor by mutableStateOf(true)
+class AppThemeState(
+    initialPresetIndex: Int = -1,
+    initialUseDynamicColor: Boolean = true,
+    private val onThemeChanged: (Int, Boolean) -> Unit = { _, _ -> }
+) {
+    var selectedPresetIndex by mutableIntStateOf(initialPresetIndex)
+    var useDynamicColor by mutableStateOf(initialUseDynamicColor)
 
     val currentPreset: ThemePreset?
         get() = if (useDynamicColor || selectedPresetIndex < 0) null
@@ -39,11 +44,13 @@ class AppThemeState {
     fun applyPreset(index: Int) {
         selectedPresetIndex = index
         useDynamicColor = false
+        onThemeChanged(selectedPresetIndex, useDynamicColor)
     }
 
     fun applyDynamic() {
         useDynamicColor = true
         selectedPresetIndex = -1
+        onThemeChanged(selectedPresetIndex, useDynamicColor)
     }
 }
 

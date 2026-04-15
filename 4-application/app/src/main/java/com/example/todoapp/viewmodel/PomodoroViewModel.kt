@@ -1,0 +1,208 @@
+package com.example.todoapp.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.todoapp.data.notification.PomodoroNotificationManager
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Pomodoro phase definitions
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum class PomodoroPhase(val displayName: String) {
+    WORK("Focus Time"),
+    SHORT_BREAK("Short Break"),
+    LONG_BREAK("Long Break")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// User-configurable interval durations
+// ─────────────────────────────────────────────────────────────────────────────
+
+data class PomodoroIntervals(
+    val workMinutes: Int = 25,
+    val shortBreakMinutes: Int = 5,
+    val longBreakMinutes: Int = 15
+) {
+    fun durationMsFor(phase: PomodoroPhase): Long = when (phase) {
+        PomodoroPhase.WORK        -> workMinutes * 60 * 1000L
+        PomodoroPhase.SHORT_BREAK -> shortBreakMinutes * 60 * 1000L
+        PomodoroPhase.LONG_BREAK  -> longBreakMinutes * 60 * 1000L
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Immutable UI state
+// ─────────────────────────────────────────────────────────────────────────────
+
+data class PomodoroUiState(
+    val phase: PomodoroPhase = PomodoroPhase.WORK,
+    val timeRemainingMs: Long = 25 * 60 * 1000L,
+    val isRunning: Boolean = false,
+    val sessionsCompleted: Int = 0,
+    val selectedTaskTitle: String? = null,
+    val intervals: PomodoroIntervals = PomodoroIntervals()
+) {
+    /** 1.0 = full ring, 0.0 = empty ring (counts down). */
+    val progress: Float
+        get() {
+            val total = intervals.durationMsFor(phase)
+            return if (total > 0) timeRemainingMs.toFloat() / total else 0f
+        }
+
+    /** Formatted as MM:SS. */
+    val timeFormatted: String
+        get() {
+            val totalSeconds = (timeRemainingMs + 999) / 1000
+            val minutes = totalSeconds / 60
+            val seconds = totalSeconds % 60
+            return "%02d:%02d".format(minutes, seconds)
+        }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ViewModel
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Pure timer logic.
+ *
+ * Phases rotate: WORK → SHORT_BREAK → … → (every 4th) LONG_BREAK → WORK
+ * Intervals are user-editable and take effect on the next phase transition
+ * or when the timer is reset.
+ */
+class PomodoroViewModel(
+    private val notificationManager: PomodoroNotificationManager? = null
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(PomodoroUiState())
+    val state: StateFlow<PomodoroUiState> = _state.asStateFlow()
+
+    private var timerJob: Job? = null
+
+    // ── Timer controls ───────────────────────────────────────────────────
+
+    fun startTimer() {
+        if (_state.value.isRunning) return
+        _state.update { it.copy(isRunning = true) }
+
+        timerJob = viewModelScope.launch {
+            while (_state.value.timeRemainingMs > 0) {
+                delay(100L)
+                _state.update {
+                    it.copy(timeRemainingMs = (it.timeRemainingMs - 100).coerceAtLeast(0))
+                }
+            }
+            onTimerComplete()
+        }
+    }
+
+    fun pauseTimer() {
+        timerJob?.cancel()
+        _state.update { it.copy(isRunning = false) }
+    }
+
+    fun resetTimer() {
+        timerJob?.cancel()
+        val intervals = _state.value.intervals
+        _state.update {
+            it.copy(
+                timeRemainingMs = intervals.durationMsFor(it.phase),
+                isRunning = false
+            )
+        }
+    }
+
+    fun skipPhase() {
+        timerJob?.cancel()
+        onTimerComplete()
+    }
+
+    fun selectTask(taskTitle: String?) {
+        _state.update { it.copy(selectedTaskTitle = taskTitle) }
+    }
+
+    // ── Interval editing ─────────────────────────────────────────────────
+
+    fun setWorkMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(1, 120)
+        _state.update { state ->
+            val newIntervals = state.intervals.copy(workMinutes = clamped)
+            val newRemaining = if (!state.isRunning && state.phase == PomodoroPhase.WORK)
+                newIntervals.durationMsFor(PomodoroPhase.WORK) else state.timeRemainingMs
+            state.copy(intervals = newIntervals, timeRemainingMs = newRemaining)
+        }
+    }
+
+    fun setShortBreakMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(1, 60)
+        _state.update { state ->
+            val newIntervals = state.intervals.copy(shortBreakMinutes = clamped)
+            val newRemaining = if (!state.isRunning && state.phase == PomodoroPhase.SHORT_BREAK)
+                newIntervals.durationMsFor(PomodoroPhase.SHORT_BREAK) else state.timeRemainingMs
+            state.copy(intervals = newIntervals, timeRemainingMs = newRemaining)
+        }
+    }
+
+    fun setLongBreakMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(1, 60)
+        _state.update { state ->
+            val newIntervals = state.intervals.copy(longBreakMinutes = clamped)
+            val newRemaining = if (!state.isRunning && state.phase == PomodoroPhase.LONG_BREAK)
+                newIntervals.durationMsFor(PomodoroPhase.LONG_BREAK) else state.timeRemainingMs
+            state.copy(intervals = newIntervals, timeRemainingMs = newRemaining)
+        }
+    }
+
+    // ── Internal ─────────────────────────────────────────────────────────
+
+    private fun onTimerComplete() {
+        val current = _state.value
+        val intervals = current.intervals
+        val completedPhase = current.phase
+        
+        val nextPhase = when (completedPhase) {
+            PomodoroPhase.WORK -> {
+                val sessions = current.sessionsCompleted + 1
+                if (sessions % 4 == 0) PomodoroPhase.LONG_BREAK
+                else PomodoroPhase.SHORT_BREAK
+            }
+            PomodoroPhase.SHORT_BREAK, PomodoroPhase.LONG_BREAK -> PomodoroPhase.WORK
+        }
+
+        notificationManager?.showPhaseCompleteNotification(completedPhase, nextPhase)
+
+        _state.update {
+            it.copy(
+                phase = nextPhase,
+                timeRemainingMs = intervals.durationMsFor(nextPhase),
+                isRunning = false,
+                sessionsCompleted = if (completedPhase == PomodoroPhase.WORK) it.sessionsCompleted + 1 else it.sessionsCompleted
+            )
+        }
+    }
+
+    override fun onCleared() {
+        timerJob?.cancel()
+        super.onCleared()
+    }
+}
+
+class PomodoroViewModelFactory(
+    private val notificationManager: PomodoroNotificationManager
+) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        if (modelClass.isAssignableFrom(PomodoroViewModel::class.java)) {
+            return PomodoroViewModel(notificationManager) as T
+        }
+        throw IllegalArgumentException("Unknown ViewModel class")
+    }
+}

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.todoapp.data.notification.PomodoroNotificationManager
 import com.example.todoapp.data.preferences.PomodoroPreferences
+import com.example.todoapp.service.PomodoroService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -118,9 +119,15 @@ class PomodoroViewModel(
 
     // ── Timer controls ───────────────────────────────────────────────────
 
-    fun startTimer() {
-        if (_state.value.isRunning) return
+
+    fun startTimer(context: android.content.Context) {if (_state.value.isRunning) return
         _state.update { it.copy(isRunning = true) }
+
+        // 1. START THE FOREGROUND SERVICE
+        val intent = android.content.Intent(context, PomodoroService::class.java).apply {
+            action = "START"
+        }
+        context.startForegroundService(intent)
 
         timerJob = viewModelScope.launch {
             while (_state.value.timeRemainingMs > 0) {
@@ -133,9 +140,15 @@ class PomodoroViewModel(
         }
     }
 
-    fun pauseTimer() {
+    fun pauseTimer(context: android.content.Context) {
         timerJob?.cancel()
         _state.update { it.copy(isRunning = false) }
+
+        // 2. STOP THE SERVICE (or update it to 'Paused' state)
+        val intent = android.content.Intent(context, PomodoroService::class.java).apply {
+            action = "STOP"
+        }
+        context.startService(intent)
     }
 
     fun resetTimer() {

@@ -37,12 +37,13 @@ fun PomodoroScreen(
     availableTasks: List<Todo>,
     modifier: Modifier = Modifier
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val state by viewModel.state.collectAsState()
     PomodoroScreenContent(
         state              = state,
         availableTasks     = availableTasks,
-        onStart            = viewModel::startTimer,
-        onPause            = viewModel::pauseTimer,
+        onStart            = { viewModel.startTimer(context) },
+        onPause            = { viewModel.pauseTimer(context) },
         onReset            = viewModel::resetTimer,
         onSkip             = viewModel::skipPhase,
         onSelectTask       = viewModel::selectTask,

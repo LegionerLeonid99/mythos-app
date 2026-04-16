@@ -932,21 +932,41 @@ private fun TasksTopBar(
 // Helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimePickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (Int, Int) -> Unit
 ) {
+    // Get current time for the initial state
     val calendar = Calendar.getInstance()
-    val hour = calendar.get(Calendar.HOUR_OF_DAY)
-    val minute = calendar.get(Calendar.MINUTE)
+
+    // Create and remember the state for the TimePicker
+    val timePickerState = rememberTimePickerState(
+        initialHour = calendar.get(Calendar.HOUR_OF_DAY),
+        initialMinute = calendar.get(Calendar.MINUTE),
+        is24Hour = true // Set to false if you want AM/PM format
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(onClick = { onConfirm(hour, minute) }) { Text("OK") }
+            TextButton(
+                onClick = {
+                    // Pass the newly selected hour and minute when OK is clicked
+                    onConfirm(timePickerState.hour, timePickerState.minute)
+                }
+            ) {
+                Text("OK")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
         },
         title = { Text("Select Time") },
-        text = { Text("Using current time for demo: $hour:$minute") }
-    )
+        text = {TimePicker(state = timePickerState)
+})
 }
+

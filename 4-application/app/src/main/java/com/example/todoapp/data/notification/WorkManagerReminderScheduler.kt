@@ -1,5 +1,6 @@
 package com.example.todoapp.data.notification
 
+import android.app.NotificationManager
 import android.content.Context
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
@@ -57,6 +58,10 @@ class WorkManagerReminderScheduler(
     override fun cancel(todoId: Int) {
         WorkManager.getInstance(context)
             .cancelUniqueWork(getUniqueWorkName(todoId))
+        
+        // Also cancel any active notification for this task
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.cancel(todoId)
     }
 
     private fun getUniqueWorkName(todoId: Int) = "task_reminder_$todoId"

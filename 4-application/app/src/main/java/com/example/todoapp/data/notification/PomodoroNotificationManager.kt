@@ -24,10 +24,12 @@ class PomodoroNotificationManager(private val context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Pomodoro Timer",
+                "Pomodoro Alerts",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Notifications for Pomodoro timer phase completions"
+                enableLights(true)
+                enableVibration(true)
             }
             notificationManager.createNotificationChannel(channel)
         }
@@ -51,6 +53,7 @@ class PomodoroNotificationManager(private val context: Context) {
             .setContentTitle(title)
             .setContentText(content)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
             .build()
 
@@ -58,7 +61,7 @@ class PomodoroNotificationManager(private val context: Context) {
     }
 
     companion object {
-        private const val CHANNEL_ID = "pomodoro_timer"
-        private const val NOTIFICATION_ID = 1001
+        private const val CHANNEL_ID = "pomodoro_alerts"
+        private const val NOTIFICATION_ID = 1002
     }
 }

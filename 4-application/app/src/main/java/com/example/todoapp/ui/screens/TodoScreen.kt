@@ -1,7 +1,7 @@
 package com.example.todoapp.ui.screens
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -30,19 +30,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.todoapp.data.Todo
-import com.example.todoapp.domain.model.TaskCategory
 import com.example.todoapp.domain.model.TaskFilter
-import com.example.todoapp.domain.model.TaskPriority
 import com.example.todoapp.domain.model.TaskSortOrder
-import com.example.todoapp.ui.theme.TodoAppTheme
+import com.example.todoapp.domain.model.TaskTag
 import com.example.todoapp.viewmodel.TodoUiState
 import com.example.todoapp.viewmodel.TodoViewModel
 import java.text.SimpleDateFormat
 import java.util.*
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Root screen — wired to the ViewModel
@@ -59,6 +58,7 @@ fun TodoScreen(viewModel: TodoViewModel) {
         onFilterSelect = viewModel::setFilter,
         onSortSelect   = viewModel::setSortOrder,
         onSearchQuery  = viewModel::setSearchQuery,
+        onToggleTags   = viewModel::toggleTagsVisibility,
         onUndo         = viewModel::undoLastAction,
         onClearUndo    = viewModel::clearUndoAction
     )
@@ -78,6 +78,7 @@ fun TodoScreenContent(
     onFilterSelect: (TaskFilter) -> Unit,
     onSortSelect: (TaskSortOrder) -> Unit,
     onSearchQuery: (String) -> Unit,
+    onToggleTags: () -> Unit,
     onUndo: () -> Unit,
     onClearUndo: () -> Unit
 ) {
@@ -163,6 +164,8 @@ fun TodoScreenContent(
                 },
                 selectedSort = uiState.sortOrder,
                 onSortSelect = onSortSelect,
+                showTags     = uiState.showTags,
+                onToggleTags = onToggleTags,
                 streakCount  = uiState.streakCount
             )
         },
@@ -196,16 +199,52 @@ fun TodoScreenContent(
             // ── 3. Quick statistics section ──────────────────────────────
             if (uiState.totalCount > 0) {
                 item(key = "stats") {
-                    StatisticsSection(todos = uiState.todos, total = uiState.totalCount)
+                    StatisticsSection(uiState = uiState)
                 }
             }
 
             // ── 4. Filter chips ──────────────────────────────────────────
             item(key = "filters") {
-                FilterChipsRow(
-                    selectedFilter = uiState.filter,
-                    onFilterSelect = onFilterSelect
-                )
+                Column {
+                    FilterChipsRow(
+                        selectedFilter = uiState.filter,
+                        onFilterSelect = onFilterSelect
+                    )
+                    
+                    if (uiState.showTags) {
+                        // Tag filter chips
+                        val allTags = TaskTag.entries
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            allTags.forEach { tag ->
+                                AssistChip(
+                                    onClick = {
+                                        onSearchQuery(if (uiState.searchQuery == tag.displayName) "" else tag.displayName)
+                                    },
+                                    label = { Text(tag.displayName, fontSize = 12.sp) },
+                                    leadingIcon = {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(tag.color)
+                                        )
+                                    },
+                                    border = if (uiState.searchQuery == tag.displayName)
+                                        BorderStroke(2.dp, tag.color)
+                                    else null,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // ── 5. Task input ────────────────────────────────────────────
@@ -213,8 +252,8 @@ fun TodoScreenContent(
                 TaskInputSection(
                     value           = inputText,
                     onValueChange   = { inputText = it },
-                    onAddClick      = { title, dueDate, category, priority, tags ->
-                        onAddTodo(title, dueDate, category, priority, tags)
+                    onAddClick      = { title, dueDate, category, priority, tagsList ->
+                        onAddTodo(title, dueDate, category, priority, tagsList)
                         inputText = ""
                         selectedDate = null
                         selectedTime = null
@@ -242,15 +281,26 @@ fun TodoScreenContent(
                 item(key = "empty") { EmptyState() }
             } else {
                 item(key = "section_header") {
+                    val headerText = when (uiState.filter) {
+                        TaskFilter.ALL -> "All Tasks"
+                        TaskFilter.COMPLETED -> "Completed Tasks"
+                        TaskFilter.PENDING -> "Pending Tasks"
+                        TaskFilter.TRASH -> "Trash"
+                    }
                     Text(
-                        "All Tasks",
+                        headerText,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(top = 4.dp)
                     )
                 }
                 items(items = uiState.todos, key = { it.id }) { todo ->
-                    TodoItem(todo = todo, onToggle = onToggleTodo, onDelete = onDeleteTodo)
+                    TodoItem(
+                        todo = todo,
+                        showTags = uiState.showTags,
+                        onToggle = onToggleTodo,
+                        onDelete = onDeleteTodo
+                    )
                 }
             }
 
@@ -452,9 +502,10 @@ private fun StreakCard(streakCount: Int, completedDates: Set<Long>) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 @Composable
-private fun StatisticsSection(todos: List<Todo>, total: Int) {
-    val completed = todos.count { it.isCompleted }
-    val overdue = todos.count { !it.isCompleted && it.dueDate != null && it.dueDate < System.currentTimeMillis() }
+private fun StatisticsSection(uiState: TodoUiState) {
+    val total = uiState.totalCount
+    val completed = uiState.completedCount
+    val overdue = uiState.overdueCount
     val completedPct = if (total > 0) (completed * 100) / total else 0
 
     Card(
@@ -616,7 +667,7 @@ private fun TaskInputSection(
     var showExtraFields by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf("Work") }
     var selectedPriority by remember { mutableIntStateOf(1) } // 0=Low, 1=Medium, 2=High
-    val tags = remember { mutableStateListOf<String>() }
+    val tagsState = remember { mutableStateListOf<String>() }
 
     Column(
         modifier = Modifier
@@ -640,7 +691,10 @@ private fun TaskInputSection(
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = {
-                    if (value.isNotBlank()) onAddClick(value, combinedDueDateTime, selectedCategory, selectedPriority, tags.toList())
+                    if (value.isNotBlank()) {
+                        onAddClick(value, combinedDueDateTime, selectedCategory, selectedPriority, tagsState.toList())
+                        tagsState.clear()
+                    }
                 })
             )
             IconButton(onClick = { showExtraFields = !showExtraFields }) {
@@ -650,7 +704,12 @@ private fun TaskInputSection(
                 )
             }
             FilledIconButton(
-                onClick = { if (value.isNotBlank()) onAddClick(value, combinedDueDateTime, selectedCategory, selectedPriority, tags.toList()) },
+                onClick = {
+                    if (value.isNotBlank()) {
+                        onAddClick(value, combinedDueDateTime, selectedCategory, selectedPriority, tagsState.toList())
+                        tagsState.clear()
+                    }
+                },
                 enabled = value.isNotBlank(),
                 modifier = Modifier.size(40.dp)
             ) {
@@ -670,12 +729,47 @@ private fun TaskInputSection(
                         Row {
                             listOf("Low", "Med", "High").forEachIndexed { index, label ->
                                 FilterChip(
-                                    selected = selectedPriority == index,
-                                    onClick = { selectedPriority = index },
+                                    selected = selectedPriority == index + 1,
+                                    onClick = { selectedPriority = index + 1 },
                                     label = { Text(label, fontSize = 12.sp) },
                                     modifier = Modifier.padding(end = 4.dp)
                                 )
                             }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                // Tags
+                Column {
+                    @OptIn(ExperimentalLayoutApi::class)
+                    Text("Tags", style = MaterialTheme.typography.labelMedium)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        TaskTag.entries.forEach { tag ->
+                            FilterChip(
+                                selected = tagsState.contains(tag.displayName),
+                                onClick = {
+                                    if (tagsState.contains(tag.displayName)) {
+                                        tagsState.remove(tag.displayName)
+                                    } else {
+                                        tagsState.add(tag.displayName)
+                                    }
+                                },
+                                label = { Text(tag.displayName, fontSize = 12.sp) },
+                                leadingIcon = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(tag.color)
+                                    )
+                                }
+                            )
                         }
                     }
                 }
@@ -761,6 +855,7 @@ private fun OngoingTaskCard(todo: Todo, onToggle: (Todo) -> Unit) {
 @Composable
 private fun TodoItem(
     todo: Todo,
+    showTags: Boolean,
     onToggle: (Todo) -> Unit,
     onDelete: (Todo) -> Unit
 ) {
@@ -791,13 +886,28 @@ private fun TodoItem(
                     textDecoration = if (todo.isCompleted) TextDecoration.LineThrough else null,
                     color = if (todo.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
                 )
-                if (todo.dueDate != null) {
-                    val isOverdue = !todo.isCompleted && todo.dueDate < System.currentTimeMillis()
-                    Text(
-                        text = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(todo.dueDate)),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (todo.dueDate != null) {
+                        val isOverdue = !todo.isCompleted && todo.dueDate < System.currentTimeMillis()
+                        Text(
+                            text = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(todo.dueDate)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (todo.tags.isNotEmpty() && showTags) {
+                        if (todo.dueDate != null) Spacer(Modifier.width(8.dp))
+                        todo.tags.forEach { tagName ->
+                            val tag = TaskTag.fromString(tagName)
+                            Box(
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(tag?.color ?: MaterialTheme.colorScheme.outline)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -807,8 +917,9 @@ private fun TodoItem(
                 }
             } else {
                 val priorityColor = when (todo.priority) {
-                    2 -> MaterialTheme.colorScheme.error
-                    1 -> MaterialTheme.colorScheme.primary
+                    3 -> MaterialTheme.colorScheme.error
+                    2 -> MaterialTheme.colorScheme.primary
+                    1 -> Color(0xFF4CAF50)
                     else -> MaterialTheme.colorScheme.outline
                 }
                 Box(
@@ -867,6 +978,8 @@ private fun TasksTopBar(
     onToggleSearch: () -> Unit,
     selectedSort: TaskSortOrder,
     onSortSelect: (TaskSortOrder) -> Unit,
+    showTags: Boolean,
+    onToggleTags: () -> Unit,
     streakCount: Int
 ) {
     TopAppBar(
@@ -903,6 +1016,12 @@ private fun TasksTopBar(
         actions = {
             IconButton(onClick = onToggleSearch) {
                 Icon(if (isSearchActive) Icons.Default.Close else Icons.Default.Search, contentDescription = "Search")
+            }
+            IconButton(onClick = onToggleTags) {
+                Icon(
+                    if (showTags) Icons.Default.Label else Icons.Default.LabelOff,
+                    contentDescription = "Toggle Tags"
+                )
             }
             var showSortMenu by remember { mutableStateOf(false) }
             Box {

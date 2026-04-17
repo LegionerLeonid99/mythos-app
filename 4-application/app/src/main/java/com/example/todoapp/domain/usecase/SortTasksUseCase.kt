@@ -26,5 +26,9 @@ class SortTasksUseCase {
             TaskSortOrder.BY_PRIORITY ->
                 // Highest priority first
                 tasks.sortedByDescending { it.priority }
+
+            TaskSortOrder.BY_TAG ->
+                // Sort by first tag alphabetical, tasks without tags at the bottom
+                tasks.sortedWith(compareBy(nullsLast()) { it.tags.firstOrNull() })
         }
 }

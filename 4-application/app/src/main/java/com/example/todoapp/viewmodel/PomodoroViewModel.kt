@@ -102,6 +102,30 @@ class PomodoroViewModel(
                 )}
             }
         }
+
+        // Sync with Service state
+        viewModelScope.launch {
+            PomodoroService.remainingTimeMs.collect { time ->
+                _state.update { 
+                    if (it.isRunning) it.copy(timeRemainingMs = time) else it 
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            PomodoroService.isRunning.collect { running ->
+                val wasRunning = _state.value.isRunning
+                
+                // If the service stopped but the VM thinks it's still running, it likely finished
+                if (wasRunning && !running && _state.value.timeRemainingMs <= 1000) {
+                    _state.update { it.copy(isRunning = false) }
+                    onTimerComplete()
+                } else {
+                    // Sync state with service
+                    _state.update { it.copy(isRunning = running) }
+                }
+            }
+        }
     }
 
     // Helper to save current state to disk
@@ -120,31 +144,27 @@ class PomodoroViewModel(
     // ── Timer controls ───────────────────────────────────────────────────
 
 
-    fun startTimer(context: android.content.Context) {if (_state.value.isRunning) return
+    fun startTimer(context: android.content.Context) {
+        if (_state.value.isRunning) return
+        
+        val duration = _state.value.timeRemainingMs
+
+        // Optimistically update UI
         _state.update { it.copy(isRunning = true) }
 
-        // 1. START THE FOREGROUND SERVICE
+        // START THE FOREGROUND SERVICE WITH DURATION
         val intent = android.content.Intent(context, PomodoroService::class.java).apply {
             action = "START"
+            putExtra("DURATION_MS", duration)
         }
         context.startForegroundService(intent)
-
-        timerJob = viewModelScope.launch {
-            while (_state.value.timeRemainingMs > 0) {
-                delay(100L)
-                _state.update {
-                    it.copy(timeRemainingMs = (it.timeRemainingMs - 100).coerceAtLeast(0))
-                }
-            }
-            onTimerComplete()
-        }
     }
 
     fun pauseTimer(context: android.content.Context) {
-        timerJob?.cancel()
+        // Optimistically update UI
         _state.update { it.copy(isRunning = false) }
 
-        // 2. STOP THE SERVICE (or update it to 'Paused' state)
+        // STOP THE SERVICE
         val intent = android.content.Intent(context, PomodoroService::class.java).apply {
             action = "STOP"
         }

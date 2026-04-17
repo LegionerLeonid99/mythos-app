@@ -16,6 +16,7 @@ class SearchTasksUseCase {
         return tasks.filter { todo ->
             todo.title.lowercase().contains(normalised) ||
             todo.category.lowercase().contains(normalised) ||
+            todo.tags.any { it.lowercase() == normalised } ||
             todo.tags.any { it.lowercase().contains(normalised) }
         }
     }

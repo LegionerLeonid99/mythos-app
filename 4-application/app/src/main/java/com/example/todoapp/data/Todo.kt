@@ -18,5 +18,6 @@ data class Todo(
     // ── New fields (v3) — defaults ensure backward compatibility ─────
     val category: String = "General",
     val priority: Int = 0,
-    val tags: List<String> = emptyList()
+    val tags: List<String> = emptyList(),
+    val isDeleted: Boolean = false
 )

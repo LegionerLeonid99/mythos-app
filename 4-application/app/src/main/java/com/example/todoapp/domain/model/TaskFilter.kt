@@ -7,5 +7,6 @@ package com.example.todoapp.domain.model
 enum class TaskFilter(val displayName: String) {
     ALL("All"),
     COMPLETED("Completed"),
-    PENDING("Pending")
+    PENDING("Pending"),
+    TRASH("Trash")
 }

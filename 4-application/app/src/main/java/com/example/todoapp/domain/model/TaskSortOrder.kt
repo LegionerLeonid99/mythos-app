@@ -8,5 +8,6 @@ enum class TaskSortOrder(val displayName: String) {
     BY_CREATION_DATE("Creation Date"),
     BY_DUE_DATE("Due Date"),
     BY_COMPLETION_STATUS("Status"),
-    BY_PRIORITY("Priority")
+    BY_PRIORITY("Priority"),
+    BY_TAG("Tag")
 }

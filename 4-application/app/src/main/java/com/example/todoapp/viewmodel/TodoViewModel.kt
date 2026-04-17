@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.todoapp.data.Todo
 import com.example.todoapp.data.notification.ReminderScheduler
 import com.example.todoapp.data.notification.TaskNotificationManager
+import com.example.todoapp.data.preferences.TodoPreferences
 import com.example.todoapp.domain.model.TaskFilter
 import com.example.todoapp.domain.model.TaskSortOrder
 import com.example.todoapp.domain.repository.TaskRepository
@@ -23,14 +24,16 @@ import java.util.*
  */
 data class TodoUiState(
     val todos: List<Todo> = emptyList(),
-    val filter: TaskFilter = TaskFilter.ALL,
+    val filter: TaskFilter = TaskFilter.PENDING,
     val sortOrder: TaskSortOrder = TaskSortOrder.BY_CREATION_DATE,
     val searchQuery: String = "",
     val undoAction: UndoAction? = null,
     val totalCount: Int = 0,
     val completedCount: Int = 0,
+    val overdueCount: Int = 0,
     val streakCount: Int = 0,
-    val completedDates: Set<Long> = emptySet()
+    val completedDates: Set<Long> = emptySet(),
+    val showTags: Boolean = true
 )
 
 /**
@@ -49,7 +52,8 @@ sealed class UndoAction(val message: String) {
 
 class TodoViewModel(
     private val useCases: TodoUseCases,
-    private val notificationManager: TaskNotificationManager? = null
+    private val notificationManager: TaskNotificationManager? = null,
+    private val preferences: TodoPreferences? = null
 ) : ViewModel() {
 
     private val _allTodos: StateFlow<List<Todo>> = useCases.getTasks()
@@ -61,32 +65,47 @@ class TodoViewModel(
 
     val allTasks: StateFlow<List<Todo>> get() = _allTodos
 
-    private val _filter = MutableStateFlow(TaskFilter.ALL)
+    private val _filter = MutableStateFlow(TaskFilter.PENDING)
     private val _sortOrder = MutableStateFlow(TaskSortOrder.BY_CREATION_DATE)
     private val _searchQuery = MutableStateFlow("")
     private val _undoAction = MutableStateFlow<UndoAction?>(null)
+    private val _showTags = preferences?.showTagsFlow?.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = true
+    ) ?: MutableStateFlow(true)
 
     val uiState: StateFlow<TodoUiState> = combine(
-        _allTodos, _filter, _sortOrder, _searchQuery, _undoAction
-    ) { todos, filter, sort, query, undo ->
+        _allTodos, _filter, _sortOrder, _searchQuery, _undoAction, _showTags
+    ) { flows ->
+        val todos = flows[0] as List<Todo>
+        val filter = flows[1] as TaskFilter
+        val sort = flows[2] as TaskSortOrder
+        val query = flows[3] as String
+        val undo = flows[4] as UndoAction?
+        val showTags = flows[5] as Boolean
+
         val searched = useCases.searchTasks(todos, query)
         val filtered = useCases.filterTasks(searched, filter)
         val sorted   = useCases.sortTasks(filtered, sort)
-        
+
+        // For streak, we use ALL tasks (including deleted ones) to ensure deletion doesn't break history
         val completedAtDates = todos.filter { it.isCompleted && it.completedAt != null }
             .map { it.completedAt!! }
             .toSet()
-        
+
         TodoUiState(
             todos          = sorted,
             filter         = filter,
             sortOrder      = sort,
             searchQuery    = query,
             undoAction     = undo,
-            totalCount     = todos.size,
-            completedCount = todos.count { it.isCompleted },
+            totalCount     = todos.count { !it.isDeleted },
+            completedCount = todos.count { it.isCompleted && !it.isDeleted },
+            overdueCount   = todos.count { !it.isCompleted && !it.isDeleted && it.dueDate != null && it.dueDate < System.currentTimeMillis() },
             streakCount    = calculateStreak(completedAtDates),
-            completedDates = completedAtDates
+            completedDates = completedAtDates,
+            showTags       = showTags
         )
     }.stateIn(
         scope = viewModelScope,
@@ -97,6 +116,15 @@ class TodoViewModel(
     fun setFilter(filter: TaskFilter) { _filter.value = filter }
     fun setSortOrder(order: TaskSortOrder) { _sortOrder.value = order }
     fun setSearchQuery(query: String) { _searchQuery.value = query }
+    fun toggleTagsVisibility() {
+        val currentValue = _showTags.value
+        viewModelScope.launch {
+            preferences?.saveShowTags(!currentValue)
+            if (_showTags is MutableStateFlow) {
+                _showTags.value = !currentValue
+            }
+        }
+    }
 
     fun addTodo(
         title: String,
@@ -144,9 +172,28 @@ class TodoViewModel(
 
     fun deleteTodo(todo: Todo) {
         viewModelScope.launch {
-            useCases.deleteTask(todo)
-            useCases.scheduleReminder.cancel(todo.id)
-            _undoAction.value = UndoAction.Delete(todo)
+            if (todo.isDeleted) {
+                // Permanent delete from trash
+                useCases.deleteTask(todo)
+                useCases.scheduleReminder.cancel(todo.id)
+            } else {
+                // Move to trash
+                useCases.updateTask(todo.copy(isDeleted = true))
+                _undoAction.value = UndoAction.Delete(todo)
+            }
+        }
+    }
+
+    fun restoreTodo(todo: Todo) {
+        viewModelScope.launch {
+            useCases.updateTask(todo.copy(isDeleted = false))
+        }
+    }
+
+    fun emptyTrash() {
+        viewModelScope.launch {
+            val trashTasks = _allTodos.value.filter { it.isDeleted }
+            trashTasks.forEach { useCases.deleteTask(it) }
         }
     }
 
@@ -155,10 +202,8 @@ class TodoViewModel(
         viewModelScope.launch {
             when (action) {
                 is UndoAction.Delete -> {
-                    useCases.addTask(action.todo)
-                    if (action.todo.dueDate != null) {
-                        useCases.scheduleReminder(action.todo)
-                    }
+                    // Restore from "deleted" state if it was just moved to trash
+                    useCases.updateTask(action.todo.copy(isDeleted = false))
                 }
                 is UndoAction.Toggle -> {
                     useCases.updateTask(action.originalTodo)
@@ -185,7 +230,6 @@ class TodoViewModel(
             }.timeInMillis
         }.distinct().sortedDescending()
 
-        var streak = 0
         val today = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
@@ -193,8 +237,9 @@ class TodoViewModel(
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
+        var streak = 0
         var currentDay = today
-        
+
         // If not completed today, check if completed yesterday to continue streak
         if (sortedDates.firstOrNull() != today) {
             val yesterday = today - 86400000L
@@ -220,7 +265,8 @@ class TodoViewModel(
 class TodoViewModelFactory(
     private val repository: TaskRepository,
     private val reminderScheduler: ReminderScheduler,
-    private val notificationManager: TaskNotificationManager? = null
+    private val notificationManager: TaskNotificationManager? = null,
+    private val preferences: TodoPreferences? = null
 ) : ViewModelProvider.Factory {
 
     @Suppress("UNCHECKED_CAST")
@@ -237,7 +283,7 @@ class TodoViewModelFactory(
                 searchTasks      = SearchTasksUseCase(),
                 scheduleReminder = ScheduleTaskReminderUseCase(reminderScheduler)
             )
-            return TodoViewModel(useCases, notificationManager) as T
+            return TodoViewModel(useCases, notificationManager, preferences) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
     }

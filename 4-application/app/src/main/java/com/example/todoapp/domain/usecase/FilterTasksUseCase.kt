@@ -13,8 +13,9 @@ import com.example.todoapp.domain.model.TaskFilter
 class FilterTasksUseCase {
     operator fun invoke(tasks: List<Todo>, filter: TaskFilter): List<Todo> =
         when (filter) {
-            TaskFilter.ALL       -> tasks
-            TaskFilter.COMPLETED -> tasks.filter { it.isCompleted }
-            TaskFilter.PENDING   -> tasks.filter { !it.isCompleted }
+            TaskFilter.ALL       -> tasks.filter { !it.isDeleted }
+            TaskFilter.COMPLETED -> tasks.filter { it.isCompleted && !it.isDeleted }
+            TaskFilter.PENDING   -> tasks.filter { !it.isCompleted && !it.isDeleted }
+            TaskFilter.TRASH     -> tasks.filter { it.isDeleted }
         }
 }

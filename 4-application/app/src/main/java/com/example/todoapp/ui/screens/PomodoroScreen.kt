@@ -304,7 +304,7 @@ fun PomodoroScreenContent(
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                state.selectedTaskTitle!!,
+                                state.selectedTaskTitle,
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.weight(1f)
                             )
@@ -506,7 +506,7 @@ private fun IntervalStepper(
         }
         // Stepper buttons
         FilledTonalIconButton(
-            onClick = { if (minutes > min) onValueChange(minutes - 5) },
+            onClick = { if (minutes > min) onValueChange(minutes - 1) },
             enabled = minutes > min,
             modifier = Modifier.size(36.dp)
         ) {
@@ -522,7 +522,7 @@ private fun IntervalStepper(
         )
         Spacer(Modifier.width(4.dp))
         FilledTonalIconButton(
-            onClick = { if (minutes < max) onValueChange(minutes + 5) },
+            onClick = { if (minutes < max) onValueChange(minutes + 1) },
             enabled = minutes < max,
             modifier = Modifier.size(36.dp)
         ) {

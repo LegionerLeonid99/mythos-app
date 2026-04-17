@@ -2,13 +2,11 @@ package com.example.todoapp.repository
 
 import com.example.todoapp.data.Todo
 import com.example.todoapp.data.TodoDao
-import com.example.todoapp.data.remote.RemoteTaskDataSource
 import com.example.todoapp.domain.repository.TaskRepository
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Single source of truth — wraps the local [TodoDao] and optionally
- * pushes changes to a [RemoteTaskDataSource] (Firebase / REST API).
+ * Single source of truth — wraps the local [TodoDao].
  *
  * Offline-first: local writes always succeed; remote writes are
  * best-effort and silently swallowed on failure so the user is
@@ -16,7 +14,6 @@ import kotlinx.coroutines.flow.Flow
  */
 class TodoRepository(
     private val todoDao: TodoDao,
-    private val remoteDataSource: RemoteTaskDataSource? = null
 ) : TaskRepository {
 
     /** Live stream of all todos from the database. */
@@ -26,22 +23,19 @@ class TodoRepository(
 
     override suspend fun insert(todo: Todo) {
         todoDao.insertTodo(todo)
-        tryRemote { remoteDataSource?.pushTask(todo) }
     }
 
     override suspend fun update(todo: Todo) {
         todoDao.updateTodo(todo)
-        tryRemote { remoteDataSource?.pushTask(todo) }
     }
 
     override suspend fun delete(todo: Todo) {
         todoDao.deleteTodo(todo)
-        tryRemote { remoteDataSource?.deleteTask(todo.id) }
     }
 
     /**
      * Swallow remote errors — the local DB is the source of truth.
-     * In production you'd log this or queue for retry.
+     * Suspended
      */
     private suspend fun tryRemote(block: suspend () -> Unit) {
         try {
@@ -51,3 +45,4 @@ class TodoRepository(
         }
     }
 }
+

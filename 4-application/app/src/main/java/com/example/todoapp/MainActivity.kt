@@ -17,7 +17,7 @@ import com.example.todoapp.data.notification.TaskNotificationManager
 import com.example.todoapp.data.notification.WorkManagerReminderScheduler
 import com.example.todoapp.data.preferences.PomodoroPreferences
 import com.example.todoapp.data.preferences.ThemePreferences
-import com.example.todoapp.data.remote.FirebaseTaskDataSource
+import com.example.todoapp.data.preferences.TodoPreferences
 import com.example.todoapp.repository.TodoRepository
 import com.example.todoapp.ui.navigation.TodoApp
 import com.example.todoapp.ui.theme.AppThemeState
@@ -46,13 +46,13 @@ class MainActivity : ComponentActivity() {
 
         // ── Manual DI ────────────────────────────────────────────────────
         val database          = TodoDatabase.getDatabase(applicationContext)
-        val remoteDataSource  = FirebaseTaskDataSource()
-        val repository        = TodoRepository(database.todoDao(), remoteDataSource)
+        val repository        = TodoRepository(database.todoDao())
         
         // Task Reminders & Completion
         val reminderScheduler = WorkManagerReminderScheduler(applicationContext)
         val taskNotificationManager = TaskNotificationManager(applicationContext)
-        val todoFactory       = TodoViewModelFactory(repository, reminderScheduler, taskNotificationManager)
+        val todoPreferences = TodoPreferences(applicationContext)
+        val todoFactory       = TodoViewModelFactory(repository, reminderScheduler, taskNotificationManager, todoPreferences)
         val todoViewModel     = ViewModelProvider(this, todoFactory)[TodoViewModel::class.java]
 
         // Pomodoro Timer

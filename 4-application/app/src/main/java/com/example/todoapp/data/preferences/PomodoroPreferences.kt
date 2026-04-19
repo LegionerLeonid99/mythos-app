@@ -16,13 +16,15 @@ class PomodoroPreferences(context: Context) {
         private val WORK_MIN = intPreferencesKey("work_minutes")
         private val SHORT_MIN = intPreferencesKey("short_minutes")
         private val LONG_MIN = intPreferencesKey("long_minutes")
+        private val SESSIONS_COMPLETED = intPreferencesKey("sessions_completed")
     }
 
-    val intervalFlow: Flow<Triple<Int, Int, Int>> = dataStore.data.map { prefs ->
-        Triple(
-            prefs[WORK_MIN] ?: 25,
-            prefs[SHORT_MIN] ?: 5,
-            prefs[LONG_MIN] ?: 15
+    val pomodoroSettingsFlow: Flow<PomodoroSettings> = dataStore.data.map { prefs ->
+        PomodoroSettings(
+            workMinutes = prefs[WORK_MIN] ?: 25,
+            shortBreakMinutes = prefs[SHORT_MIN] ?: 5,
+            longBreakMinutes = prefs[LONG_MIN] ?: 15,
+            sessionsCompleted = prefs[SESSIONS_COMPLETED] ?: 0
         )
     }
 
@@ -33,4 +35,17 @@ class PomodoroPreferences(context: Context) {
             prefs[LONG_MIN] = long
         }
     }
+
+    suspend fun saveSessionsCompleted(count: Int) {
+        dataStore.edit { prefs ->
+            prefs[SESSIONS_COMPLETED] = count
+        }
+    }
 }
+
+data class PomodoroSettings(
+    val workMinutes: Int,
+    val shortBreakMinutes: Int,
+    val longBreakMinutes: Int,
+    val sessionsCompleted: Int
+)

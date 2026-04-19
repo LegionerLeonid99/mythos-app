@@ -7,7 +7,6 @@ import com.example.todoapp.data.notification.PomodoroNotificationManager
 import com.example.todoapp.data.preferences.PomodoroPreferences
 import com.example.todoapp.service.PomodoroService
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,6 +49,9 @@ data class PomodoroUiState(
     val isRunning: Boolean = false,
     val sessionsCompleted: Int = 0,
     val selectedTaskTitle: String? = null,
+    val selectedTaskId: Int? = null,
+    val estimatedPomodoros: Long? = null,
+    val completedPomodoros: Long? = null,
     val intervals: PomodoroIntervals = PomodoroIntervals()
 ) {
     /** 1.0 = full ring, 0.0 = empty ring (counts down). */
@@ -90,14 +92,22 @@ class PomodoroViewModel(
 
     // Load persisted values on startup
     init {
-        // Load persisted values on startup
         viewModelScope.launch {
-            repository.intervalFlow.collect { (work, short, long) ->
+            repository.pomodoroSettingsFlow.collect { settings ->
                 _state.update { it.copy(
-                    intervals = PomodoroIntervals(work, short, long),
+                    intervals = PomodoroIntervals(
+                        settings.workMinutes,
+                        settings.shortBreakMinutes,
+                        settings.longBreakMinutes
+                    ),
+                    sessionsCompleted = settings.sessionsCompleted,
                     // Update current time if timer isn't running
                     timeRemainingMs = if (!it.isRunning) {
-                        PomodoroIntervals(work, short, long).durationMsFor(it.phase)
+                        PomodoroIntervals(
+                            settings.workMinutes,
+                            settings.shortBreakMinutes,
+                            settings.longBreakMinutes
+                        ).durationMsFor(it.phase)
                     } else it.timeRemainingMs
                 )}
             }
@@ -138,12 +148,12 @@ class PomodoroViewModel(
             )
         }
     }
+    
 
     private var timerJob: Job? = null
 
     // ── Timer controls ───────────────────────────────────────────────────
-
-
+    
     fun startTimer(context: android.content.Context) {
         if (_state.value.isRunning) return
         
@@ -187,8 +197,17 @@ class PomodoroViewModel(
         onTimerComplete()
     }
 
-    fun selectTask(taskTitle: String?) {
-        _state.update { it.copy(selectedTaskTitle = taskTitle) }
+    fun selectTask(taskId: Int?, title: String?, estimated: Long?, completed: Long?) {
+        _state.update { it.copy(
+            selectedTaskId = taskId,
+            selectedTaskTitle = title,
+            estimatedPomodoros = estimated,
+            completedPomodoros = completed
+        ) }
+    }
+
+    fun updateEstimatedPomodoros(estimated: Long) {
+        _state.update { it.copy(estimatedPomodoros = estimated) }
     }
 
     // ── Interval editing ─────────────────────────────────────────────────
@@ -203,7 +222,7 @@ class PomodoroViewModel(
             state.copy(intervals = newIntervals, timeRemainingMs = newRemaining)
         }
     }
-
+    
     fun setShortBreakMinutes(minutes: Int) {
         val clamped = minutes.coerceIn(1, 60)
         _state.update { state ->
@@ -244,16 +263,24 @@ class PomodoroViewModel(
 
         notificationManager?.showPhaseCompleteNotification(completedPhase, nextPhase)
 
+        val newSessionsCompleted = if (completedPhase == PomodoroPhase.WORK) current.sessionsCompleted + 1 else current.sessionsCompleted
+        
+        if (completedPhase == PomodoroPhase.WORK) {
+            viewModelScope.launch {
+                repository.saveSessionsCompleted(newSessionsCompleted)
+            }
+        }
+
         _state.update {
             it.copy(
                 phase = nextPhase,
                 timeRemainingMs = intervals.durationMsFor(nextPhase),
                 isRunning = false,
-                sessionsCompleted = if (completedPhase == PomodoroPhase.WORK) it.sessionsCompleted + 1 else it.sessionsCompleted
+                sessionsCompleted = newSessionsCompleted
             )
         }
     }
-
+    
     override fun onCleared() {
         timerJob?.cancel()
         super.onCleared()

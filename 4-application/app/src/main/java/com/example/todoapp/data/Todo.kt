@@ -15,9 +15,10 @@ data class Todo(
     val createdAt: Long = System.currentTimeMillis(),
     val dueDate: Long? = null,
     val completedAt: Long? = null,
-    // ── New fields (v3) — defaults ensure backward compatibility ─────
     val category: String = "General",
     val priority: Int = 0,
     val tags: List<String> = emptyList(),
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+    val estimatedPomodoros: Long? = null,
+    val completedPomodoros: Long? = null
 )

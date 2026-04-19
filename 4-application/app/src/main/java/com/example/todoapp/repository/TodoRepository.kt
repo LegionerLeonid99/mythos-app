@@ -35,7 +35,7 @@ class TodoRepository(
 
     /**
      * Swallow remote errors — the local DB is the source of truth.
-     * Suspended
+     * WIP
      */
     private suspend fun tryRemote(block: suspend () -> Unit) {
         try {

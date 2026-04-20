@@ -31,4 +31,9 @@ interface TodoDao {
     /** Permanently remove a todo. */
     @Delete
     suspend fun deleteTodo(todo: Todo)
+
+    /** Get All todos. */
+    @Query("SELECT * FROM todos WHERE isDeleted = 0")
+    fun getAllTasks(): Flow<List<Todo>>
+
 }

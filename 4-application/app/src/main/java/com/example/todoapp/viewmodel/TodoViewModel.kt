@@ -66,7 +66,7 @@ class TodoViewModel(
 
     val allTasks: StateFlow<List<Todo>> get() = _allTodos
 
-    private val _filter = MutableStateFlow(TaskFilter.PENDING)
+    private val _filter = MutableStateFlow(TaskFilter.ALL)
     private val _sortOrder = MutableStateFlow(TaskSortOrder.BY_CREATION_DATE)
     private val _searchQuery = MutableStateFlow("")
     private val _undoAction = MutableStateFlow<UndoAction?>(null)
@@ -162,10 +162,12 @@ class TodoViewModel(
 
     fun toggleTodo(todo: Todo) {
         viewModelScope.launch {
-            val original = todo.copy()
-            val updated = useCases.toggleTask(todo)
-            _undoAction.value = UndoAction.Toggle(original)
-            
+            val updated = todo.copy(
+                isCompleted = !todo.isCompleted,
+                // crucial for streak backup!
+                completedAt = if (!todo.isCompleted) System.currentTimeMillis() else null
+            )
+            useCases.updateTask(updated)
             if (updated.isCompleted) {
                 notificationManager?.showTaskCompletedNotification(updated.title)
                 // Re-calculate streak and notify if it increased

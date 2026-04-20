@@ -19,10 +19,11 @@ import com.example.todoapp.data.converter.Converters
  *  - v3: Added category, priority, tags (with TypeConverters)
  *  - v4: Added completedAt
  *  - v5: Added isDeleted
+ *  - v6: Added estimatedPomodoros, completedPomodoros
  */
 @Database(
     entities = [Todo::class],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 @TypeConverters(Converters::class)

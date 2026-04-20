@@ -26,6 +26,7 @@ import com.example.todoapp.viewmodel.PomodoroIntervals
 import com.example.todoapp.viewmodel.PomodoroPhase
 import com.example.todoapp.viewmodel.PomodoroUiState
 import com.example.todoapp.viewmodel.PomodoroViewModel
+import com.example.todoapp.viewmodel.TodoViewModel
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Root screen — wired to the ViewModel
@@ -35,10 +36,37 @@ import com.example.todoapp.viewmodel.PomodoroViewModel
 fun PomodoroScreen(
     viewModel: PomodoroViewModel,
     availableTasks: List<Todo>,
+    todoViewModel: TodoViewModel,
     modifier: Modifier = Modifier
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val state by viewModel.state.collectAsState()
+    val todoState by todoViewModel.uiState.collectAsState()
+
+
+    //Sync the focused task with TodoViewModel
+    val focusedTask = remember(todoState.todos, todoState.focusedTaskId) {
+        todoState.todos.find { it.id.toLong() == todoState.focusedTaskId }
+    }
+
+    LaunchedEffect(focusedTask) {
+        viewModel.selectTask(
+            taskId = focusedTask?.id,
+            title = focusedTask?.title,
+            estimated = focusedTask?.estimatedPomodoros,
+            completed = focusedTask?.completedPomodoros
+        )
+    }
+
+    // Increment completed pomodoros when a session finishes
+    LaunchedEffect(state.sessionsCompleted) {
+        if (state.sessionsCompleted > 0 && (state.phase == PomodoroPhase.SHORT_BREAK || state.phase == PomodoroPhase.LONG_BREAK)) {
+            state.selectedTaskId?.let { id ->
+                todoViewModel.incrementCompletedPomodoro(id)
+            }
+        }
+    }
+
     PomodoroScreenContent(
         state              = state,
         availableTasks     = availableTasks,
@@ -46,10 +74,23 @@ fun PomodoroScreen(
         onPause            = { viewModel.pauseTimer(context) },
         onReset            = viewModel::resetTimer,
         onSkip             = viewModel::skipPhase,
-        onSelectTask       = viewModel::selectTask,
+        onSelectTask       = { task ->
+            // When selecting a task in Pomodoro, also update focus in TodoViewModel
+            viewModel.selectTask(
+                taskId = task?.id,
+                title = task?.title,
+                estimated = task?.estimatedPomodoros,
+                completed = task?.completedPomodoros
+            )
+            todoViewModel.onTaskFocused(task?.id?.toLong())
+        },
         onSetWorkMinutes   = viewModel::setWorkMinutes,
         onSetShortBreak    = viewModel::setShortBreakMinutes,
         onSetLongBreak     = viewModel::setLongBreakMinutes,
+        onUpdateEstimated  = { taskId, count ->
+            todoViewModel.updatePomodoroCounts(taskId, null, count)
+            viewModel.updateEstimatedPomodoros(count)
+        },
         modifier           = modifier
     )
 }
@@ -67,10 +108,11 @@ fun PomodoroScreenContent(
     onPause: () -> Unit,
     onReset: () -> Unit,
     onSkip: () -> Unit,
-    onSelectTask: (String?) -> Unit,
+    onSelectTask: (Todo?) -> Unit,
     onSetWorkMinutes: (Int) -> Unit,
     onSetShortBreak: (Int) -> Unit,
     onSetLongBreak: (Int) -> Unit,
+    onUpdateEstimated: (Int, Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showIntervalsDialog by remember { mutableStateOf(false) }
@@ -293,27 +335,77 @@ fun PomodoroScreenContent(
                     Spacer(Modifier.height(10.dp))
 
                     if (state.selectedTaskTitle != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = phaseColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                state.selectedTaskTitle,
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(onClick = { onSelectTask(null) }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Clear task",
+                                    Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = phaseColor,
                                     modifier = Modifier.size(20.dp)
                                 )
+                                Text(
+                                    state.selectedTaskTitle,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { onSelectTask(null) }) {
+                                    Icon(
+                                        Icons.Default.Close,
+                                        contentDescription = "Clear task",
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+
+                            // ── Pomodoro Count & Estimator ───────────────────
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text(
+                                        "Pomodoros",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        "${state.completedPomodoros ?: 0} / ${state.estimatedPomodoros ?: "-"}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "Estimate:",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        modifier = Modifier.padding(end = 8.dp)
+                                    )
+                                    FilledTonalIconButton(
+                                        onClick = {
+                                            val current = state.estimatedPomodoros ?: 0L
+                                            if (current > 0) onUpdateEstimated(state.selectedTaskId!!, current - 1)
+                                        },
+                                        modifier = Modifier.size(32.dp),
+                                        enabled = (state.estimatedPomodoros ?: 0L) > 0
+                                    ) {
+                                        Icon(Icons.Default.Remove, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    FilledTonalIconButton(
+                                        onClick = {
+                                            val current = state.estimatedPomodoros ?: 0L
+                                            onUpdateEstimated(state.selectedTaskId!!, current + 1)
+                                        },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -351,7 +443,7 @@ fun PomodoroScreenContent(
                                         DropdownMenuItem(
                                             text = { Text(task.title) },
                                             onClick = {
-                                                onSelectTask(task.title)
+                                                onSelectTask(task)
                                                 expanded = false
                                             },
                                             leadingIcon = {
@@ -550,7 +642,8 @@ fun PomodoroWorkPreview() {
             availableTasks = emptyList(),
             onStart = {}, onPause = {}, onReset = {},
             onSkip = {}, onSelectTask = {},
-            onSetWorkMinutes = {}, onSetShortBreak = {}, onSetLongBreak = {}
+            onSetWorkMinutes = {}, onSetShortBreak = {}, onSetLongBreak = {},
+            onUpdateEstimated = { _, _ -> }
         )
     }
 }
@@ -572,7 +665,8 @@ fun PomodoroBreakPreview() {
             ),
             onStart = {}, onPause = {}, onReset = {},
             onSkip = {}, onSelectTask = {},
-            onSetWorkMinutes = {}, onSetShortBreak = {}, onSetLongBreak = {}
+            onSetWorkMinutes = {}, onSetShortBreak = {}, onSetLongBreak = {},
+            onUpdateEstimated = { _, _ -> }
         )
     }
 }

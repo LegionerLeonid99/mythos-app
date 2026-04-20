@@ -110,7 +110,8 @@ fun TodoApp(
             composable(Screen.Pomodoro.route) {
                 PomodoroScreen(
                     viewModel      = pomodoroViewModel,
-                    availableTasks = allTasks
+                    availableTasks = allTasks,
+                    todoViewModel  = todoViewModel
                 )
             }
         }

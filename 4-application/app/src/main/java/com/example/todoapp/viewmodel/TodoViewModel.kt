@@ -33,7 +33,8 @@ data class TodoUiState(
     val overdueCount: Int = 0,
     val streakCount: Int = 0,
     val completedDates: Set<Long> = emptySet(),
-    val showTags: Boolean = true
+    val showTags: Boolean = true,
+    val focusedTaskId: Long? = null
 )
 
 /**
@@ -65,7 +66,7 @@ class TodoViewModel(
 
     val allTasks: StateFlow<List<Todo>> get() = _allTodos
 
-    private val _filter = MutableStateFlow(TaskFilter.PENDING)
+    private val _filter = MutableStateFlow(TaskFilter.ALL)
     private val _sortOrder = MutableStateFlow(TaskSortOrder.BY_CREATION_DATE)
     private val _searchQuery = MutableStateFlow("")
     private val _undoAction = MutableStateFlow<UndoAction?>(null)
@@ -75,8 +76,10 @@ class TodoViewModel(
         initialValue = true
     ) ?: MutableStateFlow(true)
 
+    private val _focusedTaskId = MutableStateFlow<Long?>(null)
+
     val uiState: StateFlow<TodoUiState> = combine(
-        _allTodos, _filter, _sortOrder, _searchQuery, _undoAction, _showTags
+        _allTodos, _filter, _sortOrder, _searchQuery, _undoAction, _showTags, _focusedTaskId
     ) { flows ->
         val todos = flows[0] as List<Todo>
         val filter = flows[1] as TaskFilter
@@ -84,6 +87,11 @@ class TodoViewModel(
         val query = flows[3] as String
         val undo = flows[4] as UndoAction?
         val showTags = flows[5] as Boolean
+        val focusedId = flows[6] as Long?
+
+        // Reactive Validation: Ensure the focused task exists in the master list.
+        // We use 'any' to ensure it exists. If it's missing (e.g. deleted), we set it to null.
+        val validatedFocusedId = if (todos.any { it.id.toLong() == focusedId }) focusedId else null
 
         val searched = useCases.searchTasks(todos, query)
         val filtered = useCases.filterTasks(searched, filter)
@@ -105,17 +113,20 @@ class TodoViewModel(
             overdueCount   = todos.count { !it.isCompleted && !it.isDeleted && it.dueDate != null && it.dueDate < System.currentTimeMillis() },
             streakCount    = calculateStreak(completedAtDates),
             completedDates = completedAtDates,
-            showTags       = showTags
+            showTags       = showTags,
+            focusedTaskId  = validatedFocusedId
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = TodoUiState()
     )
-
+    
     fun setFilter(filter: TaskFilter) { _filter.value = filter }
     fun setSortOrder(order: TaskSortOrder) { _sortOrder.value = order }
     fun setSearchQuery(query: String) { _searchQuery.value = query }
+    
+    fun onTaskFocused(id: Long?) { _focusedTaskId.value = id }
     fun toggleTagsVisibility() {
         val currentValue = _showTags.value
         viewModelScope.launch {
@@ -151,10 +162,12 @@ class TodoViewModel(
 
     fun toggleTodo(todo: Todo) {
         viewModelScope.launch {
-            val original = todo.copy()
-            val updated = useCases.toggleTask(todo)
-            _undoAction.value = UndoAction.Toggle(original)
-            
+            val updated = todo.copy(
+                isCompleted = !todo.isCompleted,
+                // crucial for streak backup!
+                completedAt = if (!todo.isCompleted) System.currentTimeMillis() else null
+            )
+            useCases.updateTask(updated)
             if (updated.isCompleted) {
                 notificationManager?.showTaskCompletedNotification(updated.title)
                 // Re-calculate streak and notify if it increased
@@ -184,19 +197,6 @@ class TodoViewModel(
         }
     }
 
-    fun restoreTodo(todo: Todo) {
-        viewModelScope.launch {
-            useCases.updateTask(todo.copy(isDeleted = false))
-        }
-    }
-
-    fun emptyTrash() {
-        viewModelScope.launch {
-            val trashTasks = _allTodos.value.filter { it.isDeleted }
-            trashTasks.forEach { useCases.deleteTask(it) }
-        }
-    }
-
     fun undoLastAction() {
         val action = _undoAction.value ?: return
         viewModelScope.launch {
@@ -216,8 +216,27 @@ class TodoViewModel(
     fun clearUndoAction() {
         _undoAction.value = null
     }
+    
 
-    private fun calculateStreak(completedAtDates: Set<Long>): Int {
+    fun updatePomodoroCounts(taskId: Int, completed: Long?, estimated: Long?) {
+        viewModelScope.launch {
+            val todo = _allTodos.value.find { it.id == taskId } ?: return@launch
+            useCases.updateTask(todo.copy(
+                completedPomodoros = completed ?: todo.completedPomodoros,
+                estimatedPomodoros = estimated ?: todo.estimatedPomodoros
+            ))
+        }
+    }
+
+    fun incrementCompletedPomodoro(taskId: Int) {
+        viewModelScope.launch {
+            val todo = _allTodos.value.find { it.id == taskId } ?: return@launch
+            val currentCompleted = todo.completedPomodoros ?: 0L
+            useCases.updateTask(todo.copy(completedPomodoros = currentCompleted + 1))
+        }
+    }
+
+    fun calculateStreak(completedAtDates: Set<Long>): Int {
         if (completedAtDates.isEmpty()) return 0
         
         val sortedDates = completedAtDates.map { 

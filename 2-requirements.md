@@ -3,92 +3,27 @@
 
 Student ID: `C24059454`
 
-# System Requirements Specification (SRS)
-
-## 1. Functional Requirements
-
-### **FR1: User Authentication & Activity Tracking**
-The system must:
-- Provide a secure login mechanism.  
-- Load user‑specific orders upon authentication to ensure accurate tracking of employee activity and performance.
-
----
-
-### **FR2: Order Management & Synchronization**
-The application must:
-- Display a real‑time list of orders assigned by administrators to employees.  
-- Ensure data consistency and synchronization across all user sessions.
-
----
-
-### **FR3: Automated Notifications**
-The system shall:
-- Trigger push notifications for critical order updates, including:
-  - Order deletions  
-  - Status changes or completions  
-  - Administrative modifications  
-
----
-
-### **FR4: Map Integration & Geospatial Navigation**
-The application must:
-- Integrate Google Maps API.  
-- Provide interactive “Map Views.”  
-- Allow users to navigate to job sites directly within the interface.
-
----
-
-### **FR5: Context‑Aware Navigation**
-The system’s UI must:
-- Use a Bottom Navigation Bar with dynamically generated labels based on current view state.  
-- Adapt contextually, for example:
-  - The Map View must display an overlay containing task‑specific metadata such as:
-    - Customer name  
-    - Service address  
-    - Job details  
-
----
-
-## 2. Non‑Functional Requirements
-
-### **NFR1: UI/UX Standards**
-The user interface must:
-- Fully adhere to Google’s **Material 3 (Material Design)** guidelines.  
-- Ensure a modern, consistent, and accessible user experience.
-
----
-
-### **NFR2: Performance & Latency**
-The system must:
-- Maintain high responsiveness.  
-- Load all views, transitions, and data states within **2 seconds** maximum.
-
----
-
-### **NFR3: Scalability & Architecture**
-The system must:
-- Use a **Layered Software Architecture** (e.g., Clean Architecture or MVVM).  
-- Maintain strict separation of concerns.  
-- Support long‑term scalability and structural integrity.
-
----
-
-### **NFR4: Maintainability & Documentation**
-The system must:
-- Contain comprehensive **Docstrings** for all methods and classes.  
-- Include technical documentation sufficient for handovers and collaborative development.
-
----
-
-### **NFR5: Role‑Based Access Control (RBAC)**
-The system must:
-- Enforce strict RBAC rules.  
-- Dynamically adjust or restrict:
-  - UI interfaces  
-  - Available actions  
-  - Data visibility  
-- Behaviour must depend on whether the authenticated user is an **Admin** or **Employee**.
-
----
+ Functional
+ Requirements:                                                                                                                                 
+  - Task Management (Room DB CRUD)
+  - Focus Sessions (25-min Pomodoro timer)                                                                                                                 
+  - Background Execution (Foreground Service)                                                                                                            
+  - Persistent Reminders (WorkManager)                                                                                                                     
+  - Dynamic Theming (Material You + custom colors)                                                                                                         
+  - Asynchronous Preference Loading                                                                                                                        
+  - Granular Permission Handling (API 33+)                                                                                                                 
+  - User Notifications                                                                                                                                     
+  - State Persistence (DataStore)                                                                                                                          
+                                                                                                                                                           
+  Non-Functional Requirements:                                                                                                                             
+  - Reliability (99.9% accuracy via Foreground Service)                                                                                                    
+  - Usability (Material 3 design)                                                                                                                          
+  - Performance (<500ms initialization)                                                                                                                    
+  - Compliance (no deprecated APIs, Android 13+ notifications)                                                                                             
+  - Architectural Separation (manual DI in MainActivity)                                                                                                   
+  - Background Efficiency (WorkManager with Doze Mode)                                                                                                     
+  - Data Integrity (DataStore vs SharedPreferences)                                                                                                        
+  - Reactive UI Persistence (Flow/StateFlow with Room)                                                                                                     
+  - Modern API Compliance (enableEdgeToEdge for Android 15)   
 
 ## End of Document
